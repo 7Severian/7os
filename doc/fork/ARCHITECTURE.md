@@ -34,7 +34,7 @@ Zwei harte Lücken, die vieles bestimmen:
 
 ### S.1 Zwei Befunde, die die Strategie ändern
 
-1. **Die Vision schließt Gesundheits-Tracking aus.** `doc/InfiniTimeVision.md` (Zeile 10): „InfiniTime is not to be used for medical or other health tracking purposes." **[V]** Schlaf, Workout und Gesundheits-Logging werden damit **nie upstream gemergt**. Das Rebase-Ziel bleibt, aber mit umgekehrter Begründung: nicht beitragen, sondern **Upstream-Verbesserungen aufnehmen**. Konsequenz: **Nichts wird mehr mit Blick auf Upstream-Fähigkeit geplant – außer dem Schrittzähler** (A4, Schritt 1).
+1. **Die Vision schließt Gesundheits-Tracking aus.** `doc/InfiniTimeVision.md` (Zeile 10): „InfiniTime is not to be used for medical or other health tracking purposes." **[V]** Schlaf, Workout und Gesundheits-Logging werden damit **nie upstream gemergt**. Das Rebase-Ziel bleibt, aber mit umgekehrter Begründung: nicht beitragen, sondern **Upstream-Verbesserungen aufnehmen**. **Korrigiert in Runde 3 (§S.5, §U):** Die Trennlinie verläuft nicht zwischen „Schrittzähler / alles andere“, sondern zwischen **Schritt-/HF-Historie** (nach deiner Lesart von #749 upstream gewollt, vorhandene Funktionalität mit Verlauf) und **Schlaf/Workout** (Fork-intern). Nur für die Historie und den Schrittzähler wird mit Blick auf Upstream-Fähigkeit geplant.
 2. **`AI_USAGE.md` bindet Upstream-Beiträge.** (Einführung auf `upstream/main` durch `bd5ceff2`, 2026‑08‑16, PR #2472 **[V]**.) Für diesen Fork ist sie ohne Wirkung; für jeden Upstream-PR gilt sie voll (Details in §U).
 
 ### S.2 Verbindliche Arbeitsregeln für diesen Fork
@@ -50,7 +50,7 @@ Zwei harte Lücken, die vieles bestimmen:
 | # | Entscheidung | Wirkung im Plan |
 |---|---|---|
 | 1 | Domains `developer.arm.com`, `nsscprodmedia.blob.core.windows.net`, `codeberg.org` werden von dir freigegeben. Gadgetbridge-Stand im Plan ist ein Dezember‑2024-Mirror, das offizielle Wiki ist ebenfalls veraltet. | Vor jeder Gadgetbridge-Aussage erst den echten Codeberg-Stand lesen; bis dahin alles **[U]** (A3, §7). |
-| 2 | **Sync:** zuerst (b) BLE-FS + Linux-Tool, später (d) FS-Client in einem Gadgetbridge-Fork. **Kein eigener GATT-Service, solange Issue #749 offen ist** – **⚠ ruht auf ungelesenem Dokument, Repository unbekannt** (§7, **[U][M]**). | §7 – Option (a) fällt aus der Planung. |
+| 2 | **Sync:** zuerst (b) BLE-FS + Linux-Tool, später (d) FS-Client in einem Gadgetbridge-Fork. **Kein privater, zu #749 inkompatibler GATT-Service.** Ein **#749-konformer** FitnessDataService ist denkbar, aber erst nach Schritt 5 (§7). #749 liegt in `InfiniTimeOrg/InfiniTime` (GitHub); Inhalt nur aus deiner Wiedergabe **[M]**, von mir nicht lesbar. | §7 – Option (a) fällt aus der Planung. |
 | 3 | **Basis bleibt 1.16.1.** Vor dem Start des Smart-Wake-Alarms (§11 Schritt 7) wird neu geprüft: `main` hat Multi-Alarm, und der Wecker soll auf der Alarm-Infrastruktur aufbauen. Für alles davor ist 1.16.1 richtig. | §3, §10, §11. |
 | 4 | **Workout-HF:** Display darf ausgehen, HF dünn. Dichte HF kostet Akku für Daten, die wegen Cadence-Locking unzuverlässig sind. **Neu bewerten, sobald PPGv2 gelandet ist.** | §4.3. |
 | 5 | **Phase B:** keine Patentprüfung; nur publizierte akademische Verfahren, **nicht** nach Patentansprüchen implementieren. Brustgurt: keiner vorhanden; Anschaffung erst, wenn Phase B konkret wird. | §C, §D2. |
@@ -62,27 +62,48 @@ Falls die BMA-Konfiguration (Schrittzähler-Parameter, ggf. Aktivitäts-Ausgabe)
 
 **Zusatz Kadenz:** Auch die **Kadenz-Entscheidung (§1.8) muss vor Schritt 2 fallen**, weil sie bestimmt, welche Information im Format steht (Record `CADENCE`, Roh-Schnappschuss-Dateien). Schritt 1 liefert dafür die gekennzeichneten Aufnahmen.
 
+### S.5 Runde 3 – Entscheidungen und Korrekturen
+
+| # | Punkt | Wirkung |
+|---|---|---|
+| 1 | **Upstream-Trennlinie** neu: Schritt-/HF-Historie ist (laut #749-Wiedergabe) upstream gewollt; nur Schlaf und Workout sind Fork-intern. | §U neu geschrieben; Datenmodell in zwei Schichten (§1.9); Sync an #749-Entwurf ausgerichtet (§7.0). |
+| 2 | **Record-Aufbau und Sync-Protokoll am #749-Entwurf ausrichten**, Abweichungen begründen. | §7.0 (Abgleichtabelle), §1.9 (Record `FITNESS`). |
+| 3 | **Kadenz: Weg B + Schnappschuss-Ring bestätigt.** | §1.8; §11 Schritt 2. |
+| 4 | **Kalibrierläufe: ja, sofort**, entkoppelt vom Build-Blocker. | `tools/fork/motion_capture.py` und `doc/fork/CALIBRATION.md` mit Label-Schema und Laufliste. |
+| 5 | **FIFO statt 10-Hz-Punktabtastung** soll bewertet werden (Aliasing, Kadenz-Limit). | §1.8 „FIFO-Variante"; Empfehlung dort. |
+| 6 | **Phase-B-Richtung präzisiert:** Trittfrequenz kommt aus dem Beschleunigungssignal; diese Frequenz samt Harmonischen **schließt PPG-Kandidaten aus**. Richtung Accel → PPG, nicht umgekehrt. Wiederverwendung des Schätzers auf dem PPG-Spektrum ist nur ein Nebeneffekt. | §C, §1.8 (Korrektur meiner früheren Lesart). |
+
 ---
 
 ## U. Upstream-Lage – was ist realistisch beitragbar, was nicht
 
-**Quellen:** `doc/InfiniTimeVision.md` **[V]** und `AI_USAGE.md` **[V]** (nur auf `upstream/main`, nicht in 1.16.1).
+**Quellen:** `doc/InfiniTimeVision.md` **[V]**, `AI_USAGE.md` **[V]** (nur auf `upstream/main`, nicht in 1.16.1) und Issue **#749** in `InfiniTimeOrg/InfiniTime` (GitHub) **[M]** – Inhalt nur aus deiner Wiedergabe, von mir nicht lesbar (`github.com` gesperrt); Alter und letzter Stand des Issues sind mir unbekannt.
 
-| Teil | Upstream-fähig? | Begründung |
+**Was #749 laut deiner Wiedergabe enthält (Referenz für §7.0 und §1.9):** konfigurierbarer Erfassungszeitraum; Schritte und HF pro Periode akkumuliert; Ablage als FitnessData-Record mit Zeitstempel in einem Ringpuffer; ein FitnessDataService mit vier Characteristics (Period lesen/schreiben, Commands schreiben – „Daten ab Zeitstempel anfordern“ oder „Bereich löschen“, Data lesen, Data-available notify) plus Versionsfeld. Diskutiert, nicht entschieden: Granularität; Speicherort RAM vs. externer Flash vs. hybrid mit periodischem Flush; delta-kodierte Zeitstempel; HF als min/avg/max je Periode; getrennte Strukturen für Schritte und HF; Verweis auf die Bluetooth-Physical-Activity-Monitor-Service-Spec (von mir **nicht** gelesen). Stand: nichts finalisiert, nichts implementiert. Ein Maintainer (mark9064): Gadgetbridge-Seite möglich, aber nicht implementiert; kein Protokoll für historische Daten; Daten nur bei bestehender Verbindung.
+
+**Deine Folgerung (übernommen):** Schritt- und HF-Historie ist vorhandene Funktionalität mit Verlauf und damit kein „Health-Tracking“ im Sinne der Vision; sie ist upstream gewollt. Nur Schlaf und Workout liegen darüber im Fork. **Meine Einordnung dazu:** Das ist plausibel, aber **eine Lesart**: Die Vision-Zeile (Zeile 10) nennt „health tracking“ ohne Abgrenzung, und #749 ist ein *Vorschlag ohne Entscheidung*, kein Maintainer-Beschluss. Ob die Maintainer Speicherung von HF-Verlauf (mit Qualitätsangaben) als „Tracking“ sehen, ist **[?]** offen. Ich plane deshalb so, dass die Historie **trennbar** ist (eigene Schicht, §1.9), nicht so, als wäre sie zugesagt.
+
+| Teil | Upstream-Status | Begründung |
 |---|---|---|
-| Sleep-Tracking, Workout-App, Statistik-App, Langzeit-Logging, Sync-Format, Atemübung (als Gesundheitsfunktion), Smart-Wake | **Nein** | Vision: kein Gesundheits-Tracking. Wird nicht geplant, nicht vorbereitet, nicht angeboten. |
-| Schrittzähler-Korrektur (Schritt 1) | **Möglich, einziger Kandidat** | Schritte sind bereits Funktion von InfiniTime (`MotionController`, `MotionService`); ein Fehler in der Sensor-Parametrierung ist ein Bug-Fix, kein neues Gesundheitsfeature. Ob Maintainer das so sehen, ist **[?]** offen. |
-| Rebase-Berührungspunkte (§10) | – | Reine Fork-Wartung. |
+| Schlaf-Tracking, Workout-App, Statistik-App, Smart-Wake, Atemübung, Kadenz-Records, Roh-Schnappschüsse | **Fork-intern** | Vision: kein Gesundheits-Tracking; wird nicht für Upstream vorbereitet. |
+| **Schrittzähler-Korrektur** (Schritt 1) | **Upstream-Kandidat**, klein | Bug-Fix an vorhandener Funktion (A4). |
+| **Schritt-/HF-Historie** (Schicht „FITNESS“, §1.9) und **Sync-Protokoll** (§7.0) | **Upstream-Kandidat**, nur als Vorschlag | An #749 ausgerichtet; Entscheidung der Maintainer offen. |
 
-**Regeln für einen Upstream-Patch (aus `AI_USAGE.md`, sinngemäß; Nummern = dortige Vereinbarung):**
+**Folgen für den Ablauf:**
 
-* (1) KI-Nutzung muss offengelegt werden – auch bei Inhalten, die durch einen KI-Vorschlag motiviert waren.
-* (4) **Commit-Texte, PR-Texte, Dokumentation, Code-Kommentare und Issue-Texte** dürfen nicht KI-generiert sein. Konsequenz (so festgelegt, **nicht** „Code ohne Kommentare"): Ich schreibe den Upstream-Code vollständig und setze an jede Stelle, die einen Kommentar braucht, den einheitlichen Marker `// COMMENT-NEEDED` (ohne Prosa). Die Übergabe enthält eine **Liste dieser Stellen mit dem jeweiligen *Thema*** (z. B. „Warum dieser Parameterwert", „Einheit des Rückgabewerts"), keine Formulierungen. Die Kommentare schreibst du. Commit- und PR-Text schreibst du allein; ich liefere höchstens auf Wunsch Stichpunkte mit Fakten (Messwerte, geänderte Dateien), nie Fließtext. Vor einem Upstream-PR muss `grep COMMENT-NEEDED` leer sein.
-* (6) Kein autonomes „Vibe-Coding": Du musst den Code lesen **und verstehen**. Deshalb: Patch **klein genug zum vollständigen Durchlesen**, jede Änderung einzeln erklärbar (Ziel: wenige Dutzend Zeilen in 1–2 Dateien).
+1. **Zuerst reden, dann Code:** Bevor ich für die Historie Upstream-Patches vorbereite, sollte **du** in #749 Rückmeldung einholen (Layout, Service, Speicherort). **Issue-Kommentare dürfen nicht KI-generiert sein** (`AI_USAGE.md` (4)); ich liefere dir höchstens Fakten und Zahlen, den Text schreibst du.
+2. **Größe:** Eine Historie samt Flash-Ring und GATT-Service ist deutlich größer als eine Schrittzähler-Korrektur. `AI_USAGE.md` (6) verlangt, dass du den Code liest **und verstehst**. Ich schneide ihn deshalb in **einzeln lesbare Scheiben** (z. B. Record/Akkumulator → Flash-Ring → Service), jede als eigener Patch mit eigenem Zweck; **jeden Patch markiere ich ausdrücklich als „upstream-gedacht“** und halte ihn klein genug zum vollständigen Durchlesen.
+3. **Fork zuerst:** Gebaut wird zuerst im Fork. Die Schichtung (§1.9) sorgt dafür, dass die Upstream-Scheiben ohne Schlaf-/Workout-/Kadenz-Code auskommen.
+
+**Regeln für jeden Upstream-Patch (aus `AI_USAGE.md`, sinngemäß):**
+
+* (1) KI-Nutzung offenlegen – auch bei Inhalten, die durch einen KI-Vorschlag motiviert waren.
+* (4) **Commit-Texte, PR-Texte, Dokumentation, Code-Kommentare und Issue-Texte** dürfen nicht KI-generiert sein. Konsequenz (so festgelegt, **nicht** „Code ohne Kommentare“): Ich schreibe den Upstream-Code vollständig und setze an jede Stelle, die einen Kommentar braucht, den einheitlichen Marker `// COMMENT-NEEDED` (ohne Prosa). Die Übergabe enthält eine **Liste dieser Stellen mit dem jeweiligen *Thema*** (z. B. „Warum dieser Parameterwert“, „Einheit des Rückgabewerts“), keine Formulierungen. Die Kommentare schreibst du. Commit- und PR-Text schreibst du allein; ich liefere höchstens auf Wunsch Stichpunkte mit Fakten (Messwerte, geänderte Dateien), nie Fließtext. Vor einem Upstream-PR muss `grep COMMENT-NEEDED` leer sein.
+* (6) Kein autonomes „Vibe-Coding“: Du liest und verstehst den Code; jede Änderung ist einzeln erklärbar.
 * (7) Keine Co-Authored-By-Zeilen o. ä. – deckt sich mit S.2.
-* (5) KI-Review ist verboten; das gilt für den Upstream-Prozess, nicht für den Fork.
+* (5) KI-Review ist upstream verboten; das gilt für den Upstream-Prozess, nicht für den Fork.
 
-**Praxis:** Ich sage vor Beginn von Schritt 1 und noch einmal bei der Übergabe ausdrücklich, welcher Teil des Diffs upstream-tauglich gedacht ist, und halte ihn von den Fork-Teilen (Debug-Anzeige, Messhilfen) **getrennt**, sodass der Upstream-Patch als eigener, sauberer Commit auf einem eigenen Branch ab `main` steht. Ob du ihn einreichst, entscheidest du; das Rebase-Ziel hängt davon nicht ab.
+**Praxis:** Ich sage vor Beginn jedes Schritts und bei der Übergabe ausdrücklich, welcher Teil des Diffs upstream-gedacht ist, und halte ihn von den Fork-Teilen (Debug-Anzeige, Messhilfen, Schlaf, Workout) **getrennt** – als eigener, sauberer Commit auf einem eigenen Branch ab `main`. Ob du einreichst, entscheidest du; das Rebase-Ziel hängt davon nicht ab.
 
 ---
 
@@ -145,13 +166,13 @@ Alle Code-Befunde stammen aus `git fetch upstream pull/<n>/head` und wurden gele
 
 ### Upstream-Projekt „Health/Fitness data storage and expose to companion app"
 
-**Nicht lesbar [?]** (GitHub-Projekt-Board/Issue; API und HTML gesperrt). Im Repo selbst gibt es keine Spuren (`git log --grep` / `doc/`). Was sich belegen lässt: die Vision verneint Gesundheits-Tracking; `AI_USAGE.md` (auf `main`) verbietet KI-generierte Commit-Texte, Doku und Autorenschaft ohne volles Verständnis → siehe §7 (c).
+**Board-Eintrag nicht lesbar [?]** (GitHub-Projekt-Board; API und HTML gesperrt). Ob er mit Issue **#749** (Inhalt in §U, nur aus deiner Wiedergabe) identisch ist, weiß ich nicht. Im Repo selbst gibt es keine Spuren (`git log --grep` / `doc/`). Was sich belegen lässt: die Vision verneint Gesundheits-Tracking; `AI_USAGE.md` (auf `main`) verbietet KI-generierte Commit-Texte, Doku und Autorenschaft ohne volles Verständnis → siehe §7 (c).
 
 ---
 
 ## A3. Gadgetbridge-Seite (Mirror-Stand 2024‑12‑22, `a0948ee`) [U – unverifiziert, veraltet]
 
-> **UNVERIFIZIERT.** Dieser Abschnitt beschreibt einen auf Dezember 2024 eingefrorenen GitHub-Mirror, nicht den heutigen Stand. Das offizielle Wiki ist ebenfalls veraltet. **Keine Aussage hierunter darf eine Entscheidung tragen**, bevor der echte Codeberg-Stand gelesen wurde (§11 Schritt 0, nach Domain-Freigabe). Zu klären: Fetch-/Sync-Pfad, Heart-Rate- und Motion-Behandlung, Schlaf-Typen, Alarm-Slots, Umgang mit BLE-FS, Issue #749.
+> **UNVERIFIZIERT.** Dieser Abschnitt beschreibt einen auf Dezember 2024 eingefrorenen GitHub-Mirror, nicht den heutigen Stand. Das offizielle Wiki ist ebenfalls veraltet. **Keine Aussage hierunter darf eine Entscheidung tragen**, bevor der echte Codeberg-Stand gelesen wurde (§11 Schritt 0, nach Domain-Freigabe). Zu klären: Fetch-/Sync-Pfad, Heart-Rate- und Motion-Behandlung, Schlaf-Typen, Alarm-Slots, Umgang mit BLE-FS. Teilweise gestützt wird der Mirror-Befund durch die Maintainer-Aussage in #749 (Gadgetbridge-Seite für historische Daten nicht implementiert, kein Protokoll, Daten nur bei bestehender Verbindung) **[M]**; wie alt diese Aussage ist, weiß ich nicht.
 
 Quelle: `devices/pinetime/*`, `service/devices/pinetime/PineTimeJFSupport.java` aus dem GitHub-Mirror. Der Mirror ist seit dem Umzug nach Codeberg eingefroren; ein Release `2026_11_00` existiert laut Websuche **[U]**.
 
@@ -271,6 +292,7 @@ Header, 32 B, little-endian
 | 0x21 MARK | Nutzer-/Systemmarken (Wecker ausgelöst, „ich war wach"-Taste, Smart-Wake-Grund) |
 | 0x22 DROP | Ring hat n Segmente gelöscht (Datenverlust sichtbar machen) |
 | **0x03 CADENCE** | Kadenz-Zusammenfassung je Epoche (§1.8): `cad_med`, `cad_lo`, `cad_hi`, `cq`, `walk_s`, `nwin`, `flags`; nur wenn mindestens ein Fenster gültig war |
+| **0x05 FITNESS** | **Schritt-/HF-Historie je Periode** (Schicht U, §1.9, #749-Ausrichtung): `steps` u16, `hr_min`, `hr_avg`, `hr_max`, `hr_n`, `hrq`, `hrf`, `hr_n_unsure` |
 | 0x04 HOUR | Stundenaggregat (Schritte u16, Aktivität u16, HF-Min/Median/Max, Anteil „gute" HF-Werte) – für die Statistik (§5) |
 | **0x02 HRDETAIL** (Phase B) | `hr_ppg`, `hr_fused`, `conf`, Peak-Frequenzen von PPG/Accel, Trittfrequenz-Distanz |
 | **0x30 RAWBLOCK** (Phase B-Labor) | Roh-PPG/ALS/Accel für Offline-Auswertung (§1.7) |
@@ -341,14 +363,14 @@ Folgerungen:
 **Meine Einschränkungen dazu (ehrlich, vor der Entscheidung):**
 
 * (i) gilt für die **Frequenz**. Rekonstruierte Schritte = Σ Kadenz × Gehdauer; die Ja/Nein-Entscheidung wandert von „Peak" zu „dieses Fenster ist Gehen". Ein Fehler dort kostet bis zu ein Fenster (≈ 6–13 s ≈ 10–40 Schritte), nicht jede Armbewegung – aber er bleibt. Der Tassen-Test aus A4 entscheidet, ob die Periodizitätsschwelle das sauber trennt.
-* **Aliasing:** Der BMA läuft mit 100 Hz ODR, wir lesen alle 100 ms. Das ist Dezimierung **ohne** Anti-Alias-Filter; Anteile von Schritt-Stößen oberhalb 5 Hz falten in das Band zurück **[A]**. Periodische Signale bleiben als Linienspektrum erhalten, Harmonische können aber an falschen Stellen erscheinen (z. B. 2. Harmonische von 3,3 Hz = 6,6 Hz → 3,4 Hz). Folge: Oberes Kadenz-Ende (> 180/min) unsicher; Flag `aliasing_suspected`. Gegenmittel (Mitteln mehrerer Reads, FIFO) ist F7.
+* **Aliasing:** Der BMA läuft mit 100 Hz ODR, wir lesen alle 100 ms. Das ist Dezimierung **ohne** Anti-Alias-Filter; Anteile von Schritt-Stößen oberhalb 5 Hz falten in das Band zurück **[A]**. Periodische Signale bleiben als Linienspektrum erhalten, Harmonische können aber an falschen Stellen erscheinen (z. B. 2. Harmonische von 3,3 Hz = 6,6 Hz → 3,4 Hz). Folge: Oberes Kadenz-Ende (> 180/min) unsicher; Flag `aliasing_suspected`. Gegenmittel: FIFO mit Software-Filter, siehe „FIFO-Variante“ unten.
 * **Grund-/Schrittfrequenz-Mehrdeutigkeit:** Am Handgelenk dominiert oft die **Stride-Frequenz** (ein Armschwung je zwei Schritte). Die Schätzung liefert deshalb `f0` und prüft Energie bei `2·f0`; Einheit im Format immer **Schritte/min** (= 2 × Stride/min). Bleibt die Zuordnung offen → Flag `stride_ambiguous`.
 * **Keine Armschwingung → keine Kadenz:** Hand an Wagen/Handlauf/Tasche. Dann liefert das Verfahren kein Signal (auch der Chip-Zähler leidet darunter). Kein Format-, sondern Verfahrensgrenze; `cq`=0, kein Rate-Raten.
 * **Zeitgitter:** 10-Hz-Polling im SystemTask hat Jitter; spektrale Auflösung bei 128 Samples (12,8 s) ≈ 0,078 Hz ≈ 4,7 Stride/min ≈ 9,4 Schritte/min **vor** Interpolation. Ein Ziel von ±3–5 % ist erst per Messung (labeled walks) belegbar **[A]**.
 
-**Verfahren (für beide Wege gleich):** Fenster 128 Samples × 3 Achsen (12,8 s), Schritt 64 (Überlappung 50 %, ein Ergebnis je 6,4 s). Je Achse Gleichanteil entfernen (Mittelwert des Fensters), dann **Autokorrelation je Achse, über die Achsen summiert** (kein Betragsbild: das \|a\| verdoppelt die Frequenz bei Querbewegungen); Lags 3–30 (Schritt-Periode 0,27–0,6 s … Stride 2,4 s). Spitzensuche, parabolische Interpolation, Plausibilität 50–220 Schritte/min, Güte `cq` aus Spitzenhöhe/R(0) und Stabilität über mehrere Fenster. Gehen gilt erst nach ≥ 3 konsistenten Fenstern in Folge (≈ 10–15 s). Ganzzahl-Arithmetik, kein Float, keine FFT-Tabelle. Gegenkandidat: 128-Punkt-FFT mit Interpolation; die Wahl trifft ein Offline-Vergleich auf echten Aufnahmen (siehe unten), nicht ich. Der Schätzer ist eine **reine Funktion über ein Fenster** (`Eingabe: Samples; Ausgabe: Frequenz, Güte`) und deshalb in Phase B auf das PPG-Fenster anwendbar, um dort Trittfrequenz-Peaks zu finden (so verstehe ich dein Punkt (v); korrigiere mich).
+**Verfahren (für beide Wege gleich):** Fenster 128 Samples × 3 Achsen (12,8 s), Schritt 64 (Überlappung 50 %, ein Ergebnis je 6,4 s). Je Achse Gleichanteil entfernen (Mittelwert des Fensters), dann **Autokorrelation je Achse, über die Achsen summiert** (kein Betragsbild: das \|a\| verdoppelt die Frequenz bei Querbewegungen); Lags 3–30 (Schritt-Periode 0,27–0,6 s … Stride 2,4 s). Spitzensuche, parabolische Interpolation, Plausibilität 50–220 Schritte/min, Güte `cq` aus Spitzenhöhe/R(0) und Stabilität über mehrere Fenster. Gehen gilt erst nach ≥ 3 konsistenten Fenstern in Folge (≈ 10–15 s). Ganzzahl-Arithmetik, kein Float, keine FFT-Tabelle. Gegenkandidat: 128-Punkt-FFT mit Interpolation; die Wahl trifft ein Offline-Vergleich auf echten Aufnahmen (siehe unten), nicht ich. Der Schätzer ist eine **reine Funktion über ein Fenster** (`Eingabe: Samples; Ausgabe: Frequenz, Güte`). **Phase-B-Richtung (präzisiert, Runde 3):** Die Trittfrequenz wird aus dem **Beschleunigungssignal** bestimmt; diese Frequenz samt Harmonischen **schließt Kandidaten im PPG-Spektrum aus** (Accel → PPG, nicht umgekehrt). Dass derselbe Code zur Spektrumsanalyse beider Signale taugt, ist ein Nebeneffekt, keine Anforderung. Meine frühere Lesart (Schätzer *auf* dem PPG-Fenster) war falsch und ist hiermit ersetzt.
 
-**Neuer Record `CADENCE` (0x03, 9 B Payload):** `cad_med` u8 (Schritte/min), `cad_lo` u8, `cad_hi` u8 (Streuung der Fensterwerte), `cq` u8 (Güte, Bänder wie `hrq`), `walk_s` u16 (Sekunden in gültigen Fenstern), `nwin` u8 (bewertete Fenster), `flags` u8 (bit0 `stride_ambiguous`, bit1 `aliasing_suspected`, bit2 `walk_gate_open`; bit4–7 Algorithmus-ID: 0 = Autokorrelation, 1 = FFT), 1 B reserviert. `EPOCH.cad` bleibt als Kurzfassung (Median). **Schrittschätzung offline/im UI:** `steps_est = Σ cad_med × walk_s / 60`; der Chip-Zähler `EPOCH.steps` bleibt **daneben** erhalten, die Differenz ist Diagnose und Qualitätsmaß. Beide Werte werden im UI als Schätzung gekennzeichnet.
+**Neuer Record `CADENCE` (0x03, 9 B Payload):** `cad_med` u8 (Schritte/min), `cad_lo` u8, `cad_hi` u8 (Streuung der Fensterwerte), `cq` u8 (Güte, Bänder wie `hrq`), `walk_s` u16 (Sekunden in gültigen Fenstern), `nwin` u8 (bewertete Fenster), `flags` u8 (bit0 `stride_ambiguous`, bit1 `aliasing_suspected`, bit2 `walk_gate_open`, bit3 `fifo_input` (1 = Anti-Alias-Eingang aus FIFO, 0 = 10-Hz-Punktabtastung); bit4–7 Algorithmus-ID: 0 = Autokorrelation, 1 = FFT), 1 B reserviert. `EPOCH.cad` bleibt als Kurzfassung (Median). **Schrittschätzung offline/im UI:** `steps_est = Σ cad_med × walk_s / 60`; der Chip-Zähler `EPOCH.steps` bleibt **daneben** erhalten, die Differenz ist Diagnose und Qualitätsmaß. Beide Werte werden im UI als Schätzung gekennzeichnet.
 
 **Zwei Wege im Vergleich (Zahlen **[A]**, gegen die RAM-Baseline aus Schritt 0 zu prüfen):**
 
@@ -368,8 +390,52 @@ Folgerungen:
 2. **Schnappschuss-Ring (Absicherung gegen „Information verloren"):** getrennte Dateien `/h/<seq>.7r` mit `rec_size` = 784 B (16 B Kopf + 768 B = ein 128-Sample-3-Achsen-Fenster). Aufgenommen wird höchstens **ein Fenster alle 10 min** und höchstens **24 pro Tag**, bevorzugt bei niedriger Güte oder Abweichung zwischen `steps_est` und Chip-Zähler (dort steckt die Lernchance). Das sind ≈ 19 KB/Tag; Ring fest **≤ 256 KiB** (≈ 8 % des Flash, ≈ 13 Tage), eigener Ring neben dem Tageslog. RAM: Staging 768 B (alternativ 0 B, wenn das Fenster beim Flush direkt aus dem Ring geschrieben wird – dann nur das letzte Fenster, schlechtere Auswahl). Mit Schnappschüssen lässt sich der Schätzer später **gegen echte Daten neu bewerten und neu parametrieren**, ohne ein Rohdaten-Dauerprotokoll.
 3. **Kalibrierläufe (Entwicklung, vor Schritt 2):** gekennzeichnete Läufe (Strecke, Tempo, Handhaltung, Negativkontrollen aus A4), mit denen Autokorrelation und FFT **offline verglichen** werden. Vorschlag: Rohdaten über den **vorhandenen** Motion-Service der **unveränderten** Firmware aufzeichnen (der notifiziert XYZ bei jeder Änderung im 100-ms-Takt, `MotionController.cpp`: `OnNewMotionValues`, sobald ein Client die Characteristic abonniert) mit einem Linux-BLE-Skript auf deinem Rechner. Grenzen **[A]**: Zeitstempel sind Empfangszeit am PC (Jitter), Paketverlust möglich, kein Gadgetbridge parallel (eine Verbindung); die Aufnahmen sind daher für Algorithmus-Vergleich gut, nicht für Zeitpräzision. Ich liefere das Skript; es braucht einen Rechner mit BLE bei dir (die Cloud-Session hat keinen). Alternativ später `RAWBLOCK`-Lab-Mode (§1.7) auf der Uhr.
 
+**FIFO-Variante (Runde 3: gegen RAM, Akku und I2C-Last bewertet).**
+
+*Befund im Code* **[V]**: `bma4_read_fifo_data`, `bma4_set_fifo_wm`, `bma4_get_accel_fifo_filter_data` (und `bma4_set_fifo_config`, `bma4_set_fifo_down_accel`) stehen in `src/drivers/Bma421_C/bma4.h`; im InfiniTime-Code gibt es **keinen Aufruf**. Accel-Frame im FIFO: **6 B** (`BMA4_FIFO_A_LENGTH`), headerlos möglich (`BMA4_FIFO_HEADER` abschaltbar). Register: `FIFO_LENGTH` 0x24/0x25, `FIFO_DATA` 0x26, `FIFO_DOWNS` 0x45 (2ⁿ-Downsampling, Bit 7 = gefilterte Daten), `FIFO_CONFIG_0/1` 0x48/0x49. `Bma421::Read/Write` sind **öffentlich** → FIFO lässt sich ohne Änderung an `Bma421.cpp` steuern (kein neuer Upstream-Berührungspunkt). I2C läuft mit ≈ 390 kHz (`main.cpp`, `MaxTwiFrequencyWithoutHardwareBug`) auf einem Bus, den Touch-Controller und HRS3300 mitbenutzen. Aktuell: `ODR 100 Hz`, `NORMAL_AVG4`, `CIC_AVG_MODE`; gelesen wird alle 100 ms **ein** Wert – also Punktabtastung ohne Anti-Alias-Filter.
+
+*Idee:* Der Sensor puffert bei 100 Hz im FIFO; die Uhr leert den FIFO per Zeitgeber in Blöcken (kein INT-Pin nötig), dezimiert **in Software mit Anti-Alias-Filter** auf 10 Hz und füttert damit den Schätzer. Die vorhandene 10-Hz-Abfrage des `MotionController` bleibt **unverändert** (Wrist-Raise-Erkennung, Rebase-Ruhe); FIFO ist ein **zweiter, paralleler Leser**.
+
+| Größe | Wert **[A]** (aus den Registerfakten oben abgeleitet) |
+|---|---|
+| Datenrate | 100 Hz × 6 B = **600 B/s** |
+| FIFO-Tiefe | vermutlich **1 KiB** ≈ 170 Frames ≈ 1,7 s – **nicht verifiziert [?]**, wird per Messung bestimmt (warten, `FIFO_LENGTH` lesen) |
+| Lesetakt | alle 200 ms (jeder 2. `SystemTask`-Takt) = 20 Frames = **120 B**; Reserve ≈ 8× gegen Stalls, z. B. Flash-Erase im selben Task (≈ 50–400 ms) |
+| I2C-Last | 600 B/s × 9 Bit / 390 kHz ≈ **14 ms/s ≈ 1,4 %** Bus-Auslastung (+ ≈ 1,5 ms/s Overhead) gegenüber ≈ 0,3–0,5 ms/s heute; ein Transfer ≈ 2,8 ms – ein gleichzeitiger HRS3300-Zugriff wartet höchstens so lange (TwiMaster serialisiert) |
+| RAM | Lesepuffer **120 B** + Dezimierer-Zustand (z. B. CIC 3. Ordnung: 216 B für 3 Achsen, ohne Multiplikationen; FIR bräuchte je Tap ≈ 6 B) ≈ **+0,3–1 KB**; der 3-Achs-Ring (768 B) bleibt der gleiche |
+| Flash (Code) | ≈ +0,5–1 KB |
+| Akku | Sensorstrom unverändert (läuft schon mit 100 Hz); Zusatz = I2C-Bus-Zeit ≈ **< 0,1 mAh/Tag** (≤ 0,06 %) **[A]**, CPU für Filter vernachlässigbar |
+| Filtergüte (Beispiel CIC³, R = 10) | Amplitude bei 3,7 Hz ≈ −6 dB (Droop, für die Frequenzschätzung unschädlich), bei 6 Hz ≈ −18 dB (diese Anteile würden sonst auf 4 Hz falten) – **nur Rechenbeispiel**, die Filterwahl entscheidet ein Offline-Vergleich |
+
+*Was FIFO löst und was nicht:*
+
+* **Löst:** das **Aliasing**: Energie oberhalb 5 Hz wird vor der Dezimierung gedämpft statt hineingefaltet. Damit verschwinden die falschen Harmonischen im Band; das obere Kadenz-Ende (> 180/min) wird **nicht mehr durch Faltung**, sondern nur noch durch die Auflösung begrenzt.
+* **Löst nicht:** Nyquist bei **10 Hz** Ausgabe bleibt 5 Hz; eine Schrittfrequenz von 3,7 Hz (220/min) liegt knapp darunter, ihre 2. Harmonische (7,3 Hz) wird **abgeschnitten**, nicht ausgewertet. Wer die Harmonischen zur Stride/Step-Zuordnung braucht, braucht **25 Hz** Ausgabe: Fensterring dann 320 Samples × 3 × 2 B ≈ **1,9 KB** statt 768 B (≈ +1,1 KB). Das ist eine Messfrage, keine Vorabentscheidung.
+* **Nebenwirkungen/Risiken:** (i) FIFO-Konfiguration ist ein Eingriff in einen laufenden Sensor (Register 0x45/0x48/0x49) – erst nach Validate, abschaltbar, im Safe-Mode aus; (ii) die **Feature-Engine** (Schrittzähler) hängt am ODR: **den ODR nicht ändern** (bleibt 100 Hz), damit Schritt 1 nicht verfälscht wird; (iii) das **Hardware-Downsampling** (`FIFO_DOWNS`) dokumentiert der Header nicht ausreichend (ob mit Mittelung) → **nicht benutzen**, in Software dezimieren; (iv) FIFO-Überlauf bei langem Stall → Lücke im Fenster, wird erkannt (`FIFO_LENGTH` nahe voll / Overflow-Flag im Status) und als Lücke markiert, nicht interpoliert.
+
+*Empfehlung:* **Ja, FIFO als Eingang des Kadenz-Schätzers**, paralleler Leser, 100 Hz → Software-Anti-Alias → 10 Hz (25 Hz nur, wenn die Messung es verlangt). **Aber nicht blind:** Dass es das Problem löst, ist eine Annahme, die mit den **BLE-Kalibrierläufen nicht prüfbar ist** (die liefern nur 10-Hz-Punktabtastung, `CALIBRATION.md`). Dafür braucht es **100-Hz-Aufnahmen** aus dem FIFO; aus einer 100-Hz-Aufnahme lassen sich 10-Hz-Punktabtastung, gefilterte 10 Hz und 25 Hz **am PC** nacheinander erzeugen und vergleichen. Vorschlag (neu, **zu deiner Abnahme**): in §11 Schritt 1 ein **Labor-Mitschnitt** (nur Debug-Build, nach Validate, ≤ 20 min ≈ 720 KB, Display an, Datei per BLE-FS/`littlefs-do` holen), danach Schritt 2 mit der gemessenen Entscheidung. Auswirkung auf das Format: **keine neue Struktur**, nur ein Flag in `CADENCE` (bit3 `fifo_input`) und in den Schnappschuss-Dateien, damit Daten verschiedener Eingangswege unterscheidbar bleiben.
+
 **Abgelehnt:** Weg A als Dauer-Logging (Flash voll nach Stunden, ohnehin zusätzlich Weg B nötig). **Entscheidung bei dir vor Schritt 2** (§D2).
 
+
+### 1.9 Zwei Schichten: Historie (U) und Fork (F)
+
+Wegen §U wird das Datenmodell in zwei **getrennte Dateifamilien** geschnitten, damit die Historie ohne Schlaf-/Workout-/Kadenz-Code auskommt:
+
+| | **Schicht U – Historie** (upstream-gedacht, §U) | **Schicht F – Fork** |
+|---|---|---|
+| Pfad / Dateien | `/f/<seq:8 hex>.7f`, Periodenwert `period_s` im Segmentkopf (Feld bei Offset 22, bisher reserviert; `fmt_minor` = 1) | `/h/<seq>.7l` (Epochen, Sessions, CADENCE, HOUR, TIMESYNC, MARK, DROP) und `/h/<seq>.7r` (Roh-Schnappschüsse) |
+| Record | **`FITNESS` (0x05)**, immer 16 B | `EPOCH`, `CADENCE`, … |
+| Inhalt | Schritte der Periode, HF min/avg/max über gültige Messungen, Zahl gültiger/verworfener Messungen, `hrq`, `hrf` | Aktivität, Kadenz, Sessions, Qualität im Detail |
+| Periode | konfigurierbar, Standard 300 s (§7.0) | je Session (300/60/5 s) |
+| Wer schreibt | kleiner **Akkumulator-Baustein** (RAM: Schritte, HF-Min/Max/Summe/Zähler), ein Flush je Periode | Recorder des Fork-Hubs |
+| Abhängigkeit | nur `FS`, Zeit, Schrittzähler, `HeartRateController` | zusätzlich Kadenz-Schätzer, Sessions |
+
+**`FITNESS`-Payload (9 B):** `steps` u16 (Schritte in der Periode, Chip-Zähler-Delta), `hr_min` u8, `hr_avg` u8, `hr_max` u8 (bpm, nur Messungen mit `hrq` ≥ 64; 0 = keine), `hr_n` u8 (Zahl gültiger Messungen), `hrq` u8 (beste Qualität der Periode), `hrf` u8 (Gründe wie §1.3, vereinigt über verworfene Messungen), `hr_n_unsure` u8. **Keine Glättung** durch uns; `hr_avg` ist der Mittelwert der **gültigen** Messungen, nicht eines geglätteten Signals. Unsichere Werte erscheinen in UI/Export als unsicher (§1.4).
+
+**Kosten [A]:** 16 B × 288 Records/Tag = **4,6 KB/Tag** zusätzlich; Gesamtbedarf mit dem Fork-Tageslog (4,6 KB), Schlaf (≈ 7,7 KB/Nacht bei 60 s) und Sessions im Mittel **≈ 20 KB/Tag**, damit etwa **100–200 Tage** Ring in ≈ 2,7 MiB (Schnappschuss-Ring separat 256 KiB, §1.8). Der zweite Flush je Periode liegt in **derselben Wach-Klammer** (zwei Dateien nacheinander), kostet also nur einen weiteren Block-Rewrite (Verschleiß ≈ ×2 auf ≈ 0,8 Zyklen/Block/Tag [A], weit unter dem NOR-Limit). **Doppelte Schritt-/HF-Werte** in `EPOCH` (Tageslog) und `FITNESS` werden bewusst in Kauf genommen: Schicht U muss ohne Schicht F funktionieren.
+
+**Rebase/Upstream:** Schicht U liegt in eigenem Verzeichnis (`src/components/fitness/**`); die Berührungspunkte in Upstream-Dateien bleiben die aus §10 (Hook im `SystemTask`), die Schicht-U-Anbindung braucht zusätzlich nur den Schrittzähler-/HF-Zugriff über vorhandene Controller.
 
 ---
 
@@ -495,20 +561,50 @@ Klein halten: **eine App, zwei Programme, Vibration + kleine LVGL-Animation**, g
 
 ## 7. Sync-Architektur – Entscheidungsvorlage
 
-> **⚠ Dieser Abschnitt ruht auf einem Dokument, das niemand von uns gesehen hat.** Die Entscheidung, Option (a) (eigener GATT-Service) auszuschließen, stützt sich allein auf deine Angabe zu **Issue #749**. Ich kann das Issue nicht lesen und weiß **nicht einmal, in welchem Repository es liegt** (InfiniTime/GitHub oder Gadgetbridge/Codeberg). Solange das so ist, ist die Sync-Architektur (b) → (d) eine **Arbeitsannahme**, keine begründete Entscheidung. Zugang zum Inhalt: siehe „Vor Schritt 5" unten.
+> **Stand #749:** Das Issue liegt in `InfiniTimeOrg/InfiniTime` (GitHub). Ich kenne den Inhalt **nur aus deiner Wiedergabe [M]** (§U) und kann ihn nicht prüfen; Alter, letzte Kommentare und etwaige Einwände der Maintainer sind mir unbekannt. Der Abschnitt ist damit besser fundiert als zuvor (Entwurf liegt vor), aber der **Entwurf selbst ist nicht entschieden**. Die Ausrichtung in §7.0 ist eine Ausrichtung am *Entwurf*, nicht an einer Spezifikation.
 
 > **Alle Gadgetbridge-Aussagen in diesem Abschnitt sind [U] unverifiziert** (Mirror-Stand Dezember 2024, siehe A3). Sie werden erst nach dem Lesen des Codeberg-Stands zu Entscheidungsgrundlagen.
 
+### 7.0 Abgleich mit dem #749-Entwurf (Record-Aufbau und Protokoll)
+
+Vorgabe: **am Entwurf ausrichten, nicht frei erfinden; Abweichungen begründen.** Zuerst die Zuordnung, dann die Abweichungen.
+
+| Punkt im #749-Entwurf **[M]** | Übernommen als | Abweichung / Begründung |
+|---|---|---|
+| Konfigurierbarer Erfassungszeitraum | Periode, Standard **300 s**, wählbar 60–900 s; persistiert in `/f/period.dat`; im Segmentkopf als `period_s` (§1.9). | Fork-Sitzungen (Schlaf 60 s, Workout 5 s) haben **eigene** Perioden und gehören nicht in diesen Dienst. |
+| Schritte + HF pro Periode akkumuliert | Record `FITNESS` (0x05): `steps` u16 + HF min/avg/max + Anzahl gültiger Messungen (§1.9). | – |
+| Record mit Zeitstempel im Ringpuffer | Segment-Ring im externen Flash (Segmentdateien wie §1.2/§1.6); Zeitstempel **absolut u32** im Record-Kopf. | **Delta-kodierte Zeitstempel (im Entwurf diskutiert) nicht übernommen:** feste 16-B-Records mit CRC lassen sich nach Stromausfall/Teilschreibung selbst resynchronisieren und zufällig adressieren; Delta-Kodierung bräuchte Zustand/Anker. Ersparnis wäre bei 288 Records/Tag ohnehin klein (< 1 KB/Tag). Auf dem **Draht** darf ein Wire-Format später delta-kodieren, ohne das Speicherformat zu berühren. |
+| Speicherort RAM / Flash / hybrid (offen) | **Hybrid:** RAM-Akkumulatoren, ein Flush je Periode (5 min) in den Flash-Ring. | Begründung aus §1.6: ≈ 288 Flushes/Tag ≈ 0,4 Erase-Zyklen/Block/Tag; reiner RAM-Puffer verliert Daten bei Reboot/Akku leer, reiner Flash-Betrieb je Probe wäre unnötiger Verschleiß. |
+| HF als min/avg/max je Periode | **übernommen** (`hr_min`, `hr_avg`, `hr_max`) | **Erweiterung:** gebildet **nur aus Messungen mit Qualität ≥ „mittel“** (`hrq` ≥ 64, §1.4); `hr_n` = Zahl gültiger, `hr_n_unsure` = Zahl verworfener Messungen; `hrq` und `hrf` (Gründe) werden mitgeführt. Das ist eine Pflicht aus Phase A und kein Widerspruch zum Entwurf: Leser, die die Zusatzbytes nicht kennen, ignorieren sie. |
+| Getrennte Strukturen für Schritte und HF | **nicht übernommen:** ein Record `FITNESS` | Die Absicht („Nur-Schritte-Nutzer sollen keine HF-Kosten tragen“) ist erfüllt, weil die Record-Größe fest 16 B beträgt: HF-Felder sind 0, ein Nur-Schritte-Nutzer zahlt **kein** Byte mehr. Getrennte Strukturen würden zwei Dateifamilien und zwei Flushes erzwingen. Auf dem Draht kann der Dienst beide Ströme getrennt ausliefern, falls die Maintainer das wollen. |
+| FitnessDataService, vier Characteristics | **übernommen**, siehe unten | Konkrete Byte-Layouts sind im Entwurf **nicht** festgelegt (nach deiner Wiedergabe); alles unter „von mir festgelegt“ ist eigene Wahl und leicht änderbar. |
+| Versionsfeld | Characteristic **Version** (u16: Protokoll-Version; u16: Record-Layout-Version) | – |
+| Bluetooth-Physical-Activity-Monitor-Service-Spec (Verweis) | **noch nicht gelesen [?]** | Ob Record-Felder/UUIDs sich an die Spec anlehnen sollten (der Entwurf verweist darauf), prüfe ich, sobald die Spec lesbar ist (Domain wäre `www.bluetooth.com`, zu nennen, sobald ich sie brauche). Aus dem Gedächtnis weiß ich nur, dass diese Spec Schritt-, Herz-/Atem- und Schlaf-Aktivitätsdaten kennt – **nicht verifiziert**. |
+
+**Service-Schnitt (nach #749, Details von mir festgelegt):**
+
+| Characteristic | Zugriff | Inhalt |
+|---|---|---|
+| **Period** | read/write | u16 Sekunden. Schreiben ändert die Periode **ab der nächsten Periodengrenze** und startet ein neues Segment (alte Records behalten ihre Periode). |
+| **Commands** | write | `0x01 GET_FROM(ts u32)` – Daten ab Zeitstempel bereitstellen; `0x02 DELETE_RANGE(ts_from u32, ts_to u32)` – Bereich löschen (nur abgeschlossene Segmente; der Löschbefehl ist die Quittung für erfolgreiche Übertragung); `0x03 ABORT`. |
+| **Data** | read | Block aus `[block_seq u16][n u8][rsv u8]` + n × 16-B-Records, höchstens `MTU−4` Byte (bei MTU 23: **1 Record** je Lese-Vorgang, bei MTU 247: 14). Jeder Read liefert den nächsten Block; leerer Block (`n = 0`) = Ende. |
+| **Data-available** | notify | `[ts_first u32][count u16]` – Daten zum Abholen bereit (nach `GET_FROM`) bzw. neue Periode abgeschlossen (nur wenn abonniert). |
+| **Version** | read | s. o. |
+
+**Sicherheitsabweichung [A]:** `Commands` (inkl. Löschen) und `Period` verlangen **verschlüsselte Verbindung** (`BLE_GATT_CHR_F_WRITE_ENC`), anders als `FSService`, das keine Flags dieser Art setzt (A1). Ob das mit Gadgetbridge-Pairing zusammenpasst, ist **[U]**.
+
+**Speicher- vs. Draht-Format:** Das Speicherformat (§1.9) und das Wire-Format (die Blöcke oben) sind **entkoppelt**. Ändert sich der Entwurf, ändert sich nur die dünne Dienst-Schicht; gespeicherte Daten bleiben gültig. Das ist der Grund, den Dienst **nicht jetzt** zu bauen: Der Entwurf ist nicht entschieden, und ohne Gadgetbridge-Client (nach Maintainer-Aussage nicht vorhanden **[M]**) hat er nur das Linux-Tool als Gegenstelle.
+
 Ausgangslage (A3, [U]): Gadgetbridge (Mirror) holt nichts nach, speichert Handy-Zeit, kennt keine Qualität/Schlaf/Sessions. **Wer ein Ziel „Sync zu Gadgetbridge" hat, pflegt am Ende ein zweites Repo (GB-Fork)** – bei Optionen (a) und (d) sicher, bei (b) nur ein kleines Linux-Tool, bei (c) idealerweise keins.
 
-| | **(a) Eigener GATT-Service + GB-Fork** | **(b) Logs als Dateien über BLE-FS + eigenes Linux-Tool** | **(c) Upstream-Protokoll mitgestalten** | **(d) BLE-FS-Client in einem GB-Fork** (Variante von a/b) |
+| | **(a) GATT-Service + GB-Fork** (jetzt als **#749-konformer FitnessDataService** zu lesen, §7.0; nur Schritt-/HF-Historie, nicht Schlaf/Workout) | **(b) Logs als Dateien über BLE-FS + eigenes Linux-Tool** | **(c) Upstream-Protokoll mitgestalten** | **(d) BLE-FS-Client in einem GB-Fork** (Variante von a/b) |
 |---|---|---|---|---|
 | Firmware-Aufwand | mittel: neuer Service in `NimbleController` (Service-Definition, Pacing, Fetch-Protokoll) – berührt 1 weiteren Upstream-File, ca. +3–4 KB Flash [A] | **keiner** – nutzt `FSService` v4 (LISTDIR/READ) | hoch + Diskussion, Zeithorizont Jahre | **keiner** |
 | Gegenstelle | GB-Fork: Fetch-Pfad, Parser, DB-Migration, UI | Linux-Skript (BlueZ/`bleak`), Parser | GB + InfiniTime upstream | GB-Fork: FS-Client (Adafruit-Protokoll), Parser, DB, UI |
 | Wartung über Zeit | **hoch**: zwei Repos; Gadgetbridge ändert sich schnell (Codeberg, GreenDAO-Schema, Geräte-Abstraktion) | **niedrig**: Tool entkoppelt; ändert sich nur, wenn *unser* Format sich ändert | niedrig für uns, wenn es klappt | hoch (wie a) minus Firmware-Seite |
 | Rebase-Fähigkeit Firmware | schlechter (zusätzliche Datei im BLE-Pfad) | **am besten** (kein BLE-Code) | am besten, falls gemergt | am besten |
 | Zwei Repos? | **ja** | nein (Tool kann im Fork liegen) | idealerweise nein | **ja** |
-| Upstream-fähig | nein (Vision lehnt Gesundheits-Tracking ab, Policy: siehe §7 (c) oben) | nein | unwahrscheinlich | nein |
+| Upstream-fähig | **Historie: Kandidat** (§U), Schlaf/Workout nein | nein | unwahrscheinlich | nein |
 | Funktioniert mit „Gadgetbridge als Alltags-Companion" | ja (Zielbild: Daten in GB) | **nein**: BLE-FS und GB teilen sich die eine Verbindung; man trennt GB, holt per Linux, verbindet neu | ja, wenn akzeptiert | ja |
 | Push/Live-Daten (HF live, Steuerung vom Handy) | ja (Notify, Control-Characteristic) | nein | je nach Protokoll | eingeschränkt |
 | Sicherheit | eigene Characteristics können `*_ENC` verlangen (Pairing) | BLE-FS bleibt **dauerhaft aktiviert** nötig (`DfuAndFsMode=Enabled`); ohne Encrypt-Flags kann jeder in Reichweite lesen/schreiben/löschen **[? NimBLE-Pairing-Erzwingung ungeprüft]** | – | wie (b) |
@@ -517,19 +613,16 @@ Ausgangslage (A3, [U]): Gadgetbridge (Mirror) holt nichts nach, speichert Handy-
 
 **Zu (c):** Die Vision sagt ausdrücklich „InfiniTime is not to be used for medical or other health tracking purposes", und `AI_USAGE.md` (Upstream-`main`) verbietet KI-erzeugte Commit-Texte, Doku, Code-Kommentare und Co-Author-Zeilen sowie autonomes Vibe-Coding (§U). (c) ist deshalb **kein Pfad** und wird nicht verfolgt.
 
-**Entschieden (S.3 #2):** zweistufig. Option (a) – eigener GATT-Service – **entfällt, solange Issue #749 offen ist** (Angabe von dir, nicht von mir gelesen [U][M]).
+**Entschieden (S.3 #2, korrigiert in Runde 3):** zweistufig; ein **zu #749 inkompatibler privater Dienst** entfällt. Ein #749-konformer Dienst bleibt Option (e).
 
 1. **Jetzt (b):** Das Datenformat und die Speicherung lassen sich ohne jede GB-Arbeit und ohne Firmware-Protokoll ausliefern. Ein kleines Linux-Tool holt `/h/*.7l` per BLE-FS und lädt es in SQLite/CSV; im Simulator liefert `littlefs-do` dieselben Dateien. Das reicht, um Sleep/Workout/Phase B ernsthaft zu entwickeln und zu validieren.
 2. **Später (d):** **FS-Client in einem GB-Fork** (liest dieselben Dateien): kein Firmware-Mehraufwand, keine zusätzlichen Upstream-Berührungspunkte. Nachteil: dauerhaftes BLE-FS-Enable (Sicherheitsfrage F5) und kein Live-Kanal. Ob (d) überhaupt gangbar ist, hängt vom echten Codeberg-Stand ab [U] (§11 Schritt 5 liefert nur (b); (d) wird erst danach entschieden).
 
-**Vor Schritt 5 (und vor jeder Option-(a)-Aussage) brauche ich den Inhalt von Issue #749.** Wege, ihn mir zugänglich zu machen (in dieser Reihenfolge einfach bis aufwendig):
+**Was Schritt 5 daraus macht (Stand Runde 3):**
 
-1. **Du sagst mir das Repository.** Liegt es auf **Codeberg (Gadgetbridge)**, lese ich es selbst, sobald `codeberg.org` offen ist – nichts weiter nötig.
-2. Liegt es auf **GitHub (InfiniTime)**: `github.com` bleibt gesperrt. Dann kopierst du **Titel, Beschreibung und alle Kommentare als Text** in den Chat (Markdown-Kopie reicht, Links dabei lassen).
-3. Alternativ legst du den Text als Datei in den Fork (z. B. `doc/fork/ext/issue-749.md`) und pushst; ich lese ihn dort.
-4. Oder du gibst `github.com` frei (nur lesend); ich nenne dann die genaue Domain.
-
-Bis dahin gilt: **Option (a) ist weder bestätigt noch widerlegt.**
+1. **Schritt 5 bleibt (b):** BLE-FS + Linux-Tool liest `/h/*` und `/f/*` – das einzige Mittel, **Schlaf, Workout, Kadenz-Records und Schnappschüsse** zu holen, die nie in einen Standard-/Upstream-Dienst gehören.
+2. **Danach entscheiden** (nach Lesen des Codeberg-Stands, §11 Schritt 0, und nach Rückmeldung in #749): (e) **FitnessDataService** für die Historie (§7.0) *oder* (d) FS-Client im Gadgetbridge-Fork. (e) hat die Chance, auf beiden Seiten upstream zu landen; (d) ist ohne Firmware-Arbeit, aber nur im Fork lebensfähig.
+3. **Kein privater Dienst**, der dem #749-Entwurf widerspricht.
 
 Wichtig: Ich konnte den heutigen GB-Stand (Codeberg) und den Infinisleep-Fork nicht lesen; der Aufwand für (d) ist daher grob **[A][U]**.
 
@@ -544,6 +637,7 @@ Schätzmethode: Thumb-2 bei `-Os` ≈ 8–12 B/Quellzeile Logik, LVGL-lastiger U
 | Baustein | Flash (KB) | RAM statisch (B) | Anmerkung |
 |---|---|---|---|
 | Core: Format, Recorder, Ring, Wake-Klammer | 4–6 | ≈ 500 (RAM-Ring 256, Akkus, Zustand) | reine Logik, hostgetestet |
+| Historie (Schicht U, §1.9): Akkumulator + Flash-Ring | 2–3 | ≈ 150 | `FITNESS`-Record, Perioden-Flush |
 | Kadenz-Schätzer (§1.8) | 1,5–2,5 | ≈ 900 (3-Achs-Ring 768 B, geteilt mit Phase B) + 770 Schnappschuss-Staging (optional) | Weg B, gegen Baseline aus Schritt 0 prüfen |
 | Sleep (Klassifikator + App) | 6–8 | ≈ 150 | App-Objekt lebt nur beim Öffnen im LVGL-Pool |
 | Workout (FSM + 5 Screens) | 6–9 | ≈ 150 | |
@@ -552,7 +646,7 @@ Schätzmethode: Thumb-2 bei `-Os` ≈ 8–12 B/Quellzeile Logik, LVGL-lastiger U
 | Atemübung | 3–4 | ≈ 30 | |
 | Sync: (b)/(d) | 0 | 0 | kein Firmware-Code |
 | Sync: (a) | 3–4 | ≈ 200 | entfällt (S.3 #2), nur der Vollständigkeit halber |
-| **Phase A gesamt** | **≈ 28–40** | **≈ 1 900–3 200** | inkl. Kadenz; ohne Schnappschuss-Staging ≈ 1 900–2 400 |
+| **Phase A gesamt** | **≈ 30–43** | **≈ 2 050–3 350** (mit FIFO-Eingang ≈ +0,3–1 KB, §1.8) | inkl. Kadenz und Historie; ohne Schnappschuss-Staging ≈ 1 900–2 400 |
 | Phase B (DSP, später) | 4–7 | **≈ 3 500** (siehe §C) | |
 | **Phase A + B** | **≈ 32–47** | **≈ 5 000–5 800** | Kadenz-Ring wird in Phase B mitbenutzt (kein Doppelbedarf) |
 
@@ -575,7 +669,7 @@ Stellschrauben: HF-Hintergrundintervall (5/10/15 min), Epochenlänge, Flush-Inte
 
 ## 10. Rebase-Strategie – Upstream-Dateien, die angefasst werden
 
-Fork-Code lebt in neuen Verzeichnissen: `src/components/health/**`, `src/displayapp/screens/` (**flach**, weil InfiniSim nur diese Ebene per Glob baut), `tests/fork/`, `tools/fork/`, `doc/fork/`. Berührte Upstream-Dateien, jeweils minimal:
+Fork-Code lebt in neuen Verzeichnissen: `src/components/health/**` (Schicht F), `src/components/fitness/**` (Schicht U, §1.9, upstream-trennbar), `src/displayapp/screens/` (**flach**, weil InfiniSim nur diese Ebene per Glob baut), `tests/fork/`, `tools/fork/`, `doc/fork/`. Berührte Upstream-Dateien, jeweils minimal:
 
 | Datei | Änderung | Warum es nicht ohne geht |
 |---|---|---|
@@ -602,8 +696,8 @@ Die Reihenfolge stammt von dir. Jeder Punkt endet mit einer Übergabe; ohne dein
 | # | Punkt | Inhalt / Ergebnis | Abnahme |
 |---|---|---|---|
 | **0** | **Build-Kette, RAM-Baseline, unveränderter 1.16.1-Build** | Toolchain-Domains offen → Toolchain/SDK installieren (Setup-Zeilen in `SETUP.md`), Build reproduzieren (Flash-Größe ≈ offizielles Image), **RAM-Baseline messen** (`arm-none-eabi-size`; Heap per SystemInfo-App), **unveränderten 1.16.1** bauen und die DFU-Datei übergeben. Du flashst ihn zuerst und prüfst die ganze Kette (Build → DFU → OTA → Validate-Rollback) auf bekanntem, gutem Code. **Eigene Änderungen kommen erst danach auf die Uhr.** Auf einer sealed Uhr nicht verhandelbar. Dazu: echten **Codeberg-Stand zu Gadgetbridge lesen** (A3/§7 von [U] auf verifiziert/korrigiert umstellen). | DFU-Kette läuft; Zahlen im Plan (§8) |
-| **1** | **Schrittzähler** | Diagnose aus den Messdaten (A4), Parametrierung des BMA-Schrittzählers (Quellen für die 25 Parameter klären), **reproduzierbarer Test** (Protokoll A4), verifizierbarer Fix. **Zusätzlich:** gekennzeichnete Rohdaten-Aufnahmen (Gehen/Laufen/Negativkontrollen, Protokoll A4) als Grundlage für den Kadenz-Schätzer (§1.8); Vorschlag: BLE-Notify des vorhandenen Motion-Service der unveränderten Firmware mit einem Linux-Skript auf deinem Rechner. Zugleich der Test der Arbeitskette an etwas Messbarem, eine Aussage, ob der Motion-Verarbeitung zu trauen ist, und – falls die BMA-Konfiguration die Ursache ist – Klarheit über die **Rohdaten für das Sleep-Tracking, bevor ein Datenformat feststeht**. **Einziger upstream-tauglicher Teil (§U):** wird getrennt und klein übergeben, mit `// COMMENT-NEEDED`-Markern statt fertiger Kommentare (§U); Kommentare und Commit-/PR-Text schreibst du. | Messprotokoll bestanden; Rohdaten-Befund |
-| **2** | **Motion-Logging** | **Voraussetzung: Kadenz-Entscheidung aus §1.8 getroffen** (Weg B + Schnappschuss-Ring; Algorithmus Autokorrelation vs. FFT per Offline-Vergleich auf den Aufnahmen aus Schritt 1). Speicherformat festschreiben und implementieren (§1, nun mit echten RAM-Zahlen statt Schätzungen). Zuerst reine Logik und Host-Tests in der Cloud, dann Firmware: Recorder schreibt nur das 5-min-Tageslog, Debug-Seite zeigt Zähler/freie Blöcke; Safe-Mode-Schalter (R2). | Daten über Tage auf der Uhr; Wear-Wert plausibel |
+| **1** | **Schrittzähler** (parallel dazu **jetzt**: BLE-Kalibrierläufe, `CALIBRATION.md`; **Vorschlag zu deiner Abnahme:** 100-Hz-FIFO-Labor-Mitschnitt, §1.8) | Diagnose aus den Messdaten (A4), Parametrierung des BMA-Schrittzählers (Quellen für die 25 Parameter klären), **reproduzierbarer Test** (Protokoll A4), verifizierbarer Fix. **Zusätzlich:** gekennzeichnete Rohdaten-Aufnahmen (Gehen/Laufen/Negativkontrollen, Protokoll A4) als Grundlage für den Kadenz-Schätzer (§1.8); Vorschlag: BLE-Notify des vorhandenen Motion-Service der unveränderten Firmware mit einem Linux-Skript auf deinem Rechner. Zugleich der Test der Arbeitskette an etwas Messbarem, eine Aussage, ob der Motion-Verarbeitung zu trauen ist, und – falls die BMA-Konfiguration die Ursache ist – Klarheit über die **Rohdaten für das Sleep-Tracking, bevor ein Datenformat feststeht**. **Einziger upstream-tauglicher Teil (§U):** wird getrennt und klein übergeben, mit `// COMMENT-NEEDED`-Markern statt fertiger Kommentare (§U); Kommentare und Commit-/PR-Text schreibst du. | Messprotokoll bestanden; Rohdaten-Befund |
+| **2** | **Motion-Logging** | **Voraussetzung: Kadenz-Entscheidung aus §1.8 getroffen** (Weg B + Schnappschuss-Ring – von dir bestätigt; Algorithmus Autokorrelation vs. FFT und FIFO-Eingang per Offline-Vergleich auf den Kalibrier- und Labor-Aufnahmen). **Schicht U (§1.9, Record `FITNESS`) wird mit festgeschrieben.** Speicherformat festschreiben und implementieren (§1, nun mit echten RAM-Zahlen statt Schätzungen). Zuerst reine Logik und Host-Tests in der Cloud, dann Firmware: Recorder schreibt nur das 5-min-Tageslog, Debug-Seite zeigt Zähler/freie Blöcke; Safe-Mode-Schalter (R2). | Daten über Tage auf der Uhr; Wear-Wert plausibel |
 | **3** | **Schlaferkennung auf den geloggten Daten** | Klassifikator (§2) zuerst offline auf deinen echten Logs, dann Sleep-Screens; Validierung nach §12.4 (Tagebuch, Marker-Taste, Negativkontrolle). | Erkennung gegen Tagebuch plausibel |
 | **4** | **Statistik-App** | Stundenaggregate und Wochen-/Monatsansicht (§5). **Danach hast du eine brauchbare Uhr ohne jede Companion-Arbeit (Zwischenziel).** | Zwischenziel erreicht |
 | **5** | **Sync: BLE-FS + Linux-Tool** | Option (b) (§7): Linux-Tool holt `/h/*.7l`, Parser, CSV/SQLite. Das Linux-Tool kann bereits für Schritt 2–4 als Lesehilfe entstehen. Vorher Sicherheitsfrage F5 klären. | Tool holt Daten verlässlich |
@@ -611,6 +705,8 @@ Die Reihenfolge stammt von dir. Jeder Punkt endet mit einer Übergabe; ohne dein
 | **7** | **Smart-Wake-Wecker** | **Erst entscheiden, nachdem du echte eigene Schlafdaten gesehen hast.** Überzeugt die Phasenerkennung nach **vier Wochen** nicht, wird er **nicht** gebaut. Vorher **Basis neu prüfen** (Multi-Alarm auf `main`, Alarm-Infrastruktur wiederverwenden). | Entscheidung bei dir |
 | **8** | **Atemübung** | Klein, jederzeit einschiebbar (§6). | – |
 | **9** | **Phase B, HF-Fusion** | Zuletzt, und erst nach PPGv2 (§C). Brustgurt erst dann anschaffen. | – |
+
+**Parallel, ohne Build:** Die BLE-Kalibrierläufe (`tools/fork/motion_capture.py`, `doc/fork/CALIBRATION.md`) laufen **schon jetzt** und sind vom Build-Blocker entkoppelt; sie liefern die Daten für den Offline-Vergleich der Schätzverfahren.
 
 Nicht in dieser Liste, weil beendet bzw. entfallen: Fork-Stub (Registrierung wird in Schritt 2 mitgenommen), Gadgetbridge-Sync (d) (erst nach Lesen des Codeberg-Stands und Schritt 5; Option (a) entfällt).
 
@@ -624,6 +720,7 @@ Nicht in dieser Liste, weil beendet bzw. entfallen: Fork-Stub (Registrierung wir
 |---|---|---|
 | Firmware-Build (Flash/RAM-Zahlen, DFU) | `cmake --build … pinetime-mcuboot-app` | **blockiert** bis Freigabe der beiden Domains (siehe `SETUP.md`) |
 | Reine Logik (Record-Format, CRC, Parser, Klassifikator, Qualitätsmaß, Ring-Entscheidungen, Aggregation) | Host-Unit-Tests unter `tests/fork/`, framework-frei, mit Host-`g++`; Eingabe = **synthetische und aufgezeichnete** Beschleunigungsfolgen | machbar |
+| Kadenz-Schätzer, Gehen-Schwelle | Offline auf den BLE-Kalibrierläufen (`CALIBRATION.md`, 10-Hz-Punktabtastung) und später den 100-Hz-FIFO-Aufnahmen; Host-Tests mit denselben Dateien | **Läufe liegen noch nicht vor** (Skript fertig, an Hardware ungetestet) |
 | LVGL-Screens, Zustandsautomat | InfiniSim headless + `tools/fork/sim-screenshot.sh` (in dieser Session **verifiziert**: Watchface, App-Launcher) | machbar |
 | LittleFS-Verhalten (Segment-Rotation, volle Platte, Abbruch mitten im Schreiben) | `littlefs-do` + Host-Treiber mit simuliertem Stromausfall (Abbruch an beliebiger Erase/Prog-Operation) | machbar |
 | Phase B Offline | öffentliche Datensätze (Domain-Freigabe nötig) | später |
@@ -672,6 +769,7 @@ BMA-/HRS3300-Verhalten, Akku, SPI-Flash im Dauerbetrieb, BLE/GB-Sync, Vibration,
 | R11 | BLE-FS dauerhaft aktiv (Option b/d) | Lese-/Lösch-Zugriff für Geräte in Reichweite **[? Encrypt-Pflicht ungeprüft]** | Nur bei Bedarf aktivieren (`EnabledTillReboot`), oder – falls Issue #749 sich löst – ein eigener Service mit verschlüsselten Characteristics |
 | R12 | Upstream-Rebase bricht Berührungspunkte | Wartung | Liste in §10 + Check-Skript |
 | R13 | Bootloader | – | nie berührt; kein Image enthält Bootloader-Bereiche (Tool prüft `APP_OFFSET`) |
+| R15 | FIFO-Konfiguration am laufenden Sensor (§1.8) | Fehlkonfiguration/Überlauf stört Sensor- oder I2C-Betrieb (geteilter Bus mit Touch/HRS3300) | nur nach Validate + Verzögerung, Schalter im Safe-Mode aus, ODR bleibt 100 Hz, Überlauf wird als Lücke markiert, erst im Debug-Build messen |
 | R14 | Falsche HF-/Schlaf-Aussage wird geglaubt | irreführende Gesundheitsinterpretation | Qualitätsflag erzwungen, Kategorien statt klinischer Begriffe, Hinweis in UI/Doku; Projekt-Vision: nicht medizinisch |
 
 ---
@@ -683,7 +781,7 @@ BMA-/HRS3300-Verhalten, Akku, SPI-Flash im Dauerbetrieb, BLE/GB-Sync, Vibration,
 Kandidaten (aus Fachliteratur, nach Ressourcenklasse):
 
 1. **Adaptive Rauschunterdrückung** (NLMS/RLS) mit Beschleunigung als Referenz auf das PPG-Signal, danach das bestehende Spektralpeak-Verfahren. Klassisches, textbuchartiges Signalverfahren; billig (≈ 32 Taps × 3 Achsen).
-2. **Spektralmaskierung:** Peaks im PPG-Spektrum, die mit Peaks im Beschleunigungsspektrum (und Harmonischen/Subharmonischen) zusammenfallen, abwerten; **Kontinuitäts-Tracking** der HF (Begrenzung der Änderungsrate, Kalman-ähnlich).
+2. **Spektralmaskierung (Richtung festgelegt, Runde 3):** Die Trittfrequenz wird aus dem **Beschleunigungssignal** geschätzt (§1.8); diese Frequenz **samt Harmonischen und Subharmonischen** wird aus den HF-Kandidaten des **PPG-Spektrums ausgeschlossen** – nicht umgekehrt. Ältere Formulierung weiter unten: Peaks im PPG-Spektrum, die mit Peaks im Beschleunigungsspektrum (und Harmonischen/Subharmonischen) zusammenfallen, abwerten; **Kontinuitäts-Tracking** der HF (Begrenzung der Änderungsrate, Kalman-ähnlich).
 3. **TROIKA/JOSS-Familie** (Zhang et al. 2015, IEEE-TBME; offener IEEE-Signal-Processing-Cup-Datensatz): aufwändiger (Spektral-Subtraktion mit Sparse-Recovery); in dieser Ressourcenklasse nur in stark vereinfachter Form, daher **zuerst 1+2**.
 
 **Ressourcen, ehrlich gegen die 64 KiB:**
@@ -718,15 +816,17 @@ Zum Vergleich: der bestehende `Ppg`-Block (64-Punkt) belegt ≈ 0,85 KB; Phase B
 * **F4** Gründe für Nicht-Merge der PRs #2174/#2304 und Inhalt des Upstream-Projekts „Health/Fitness data storage…" – durch die Vision-Lage (§U) für die Planung **erledigt/nachrangig**; GitHub-HTML/API bleibt gesperrt.
 * **F5** Ob NimBLE bei BLE-FS Pairing/Verschlüsselung erzwingt (Sicherheitsrelevanz für Option b/d) – vor §11 Schritt 5 zu klären.
 * **F6** Typischer HRS3300-Stromverbrauch, BMA421/425-Ströme, NOR-Zyklenzahl – Datenblätter nicht lesbar.
-* **F7** Kann der BMA-FIFO auf deinem Sensor genutzt werden? Ist `INT1` (Pin 8) verdrahtet?
+* **F7** FIFO auf deinem Sensor: nutzbar (API vorhanden **[V]**, ungenutzt), **Tiefe unbekannt [?]**; `INT1` (Pin 8) wird für das Zeitgeber-Lesen nicht gebraucht. Eintrag zur Messung in §1.8.
 * **F8** Verhält sich die HRS3300-Eingangsfilterung bei 10-Hz-Abfrage? Aliasing oberhalb 5 Hz unklar.
 * **F9** Minimal sinnvolles Hintergrund-HF-Intervall und Sinn des 30-s-Limits bei kürzeren Intervallen.
 * **F10** Welcher Chip auf deiner Uhr (ST7789 vs. P3, Flash-Hersteller, BMA421 vs. BMA425) – per SystemInfo-App.
 * **F11** (neu) Bedeutung und sinnvolle Werte der 25 `bma423_stepcounter_settings`-Parameter; Wirkung auf die XYZ-Rohdaten (A4).
-* **F12** (neu) Issue #749 (eigener GATT-Service) – **Repository, Inhalt und Stand unbekannt [U][M]**; von mir nicht lesbar. Zugangswege in §7 („Vor Schritt 5“). Die ganze Sync-Entscheidung hängt daran.
+* **F12** (geklärt, Runde 3) Issue #749 liegt in `InfiniTimeOrg/InfiniTime`; Inhalt aus deiner Wiedergabe **[M]** in §U/§7.0. **Offen:** Alter und letzter Stand, spätere Kommentare, Identität mit dem Projekt-Board-Eintrag, Maintainer-Haltung zu Historie mit Qualitätsangabe.
 * **F13** (neu) Ob die Maintainer eine Schrittzähler-Korrektur als Upstream-Patch annehmen würden **[?]**.
 * **F14** (neu) Studie „Open source step counter algorithm for wearable devices" (94 %): Parametrierung und Aufbau **[M]**, nicht gelesen.
 * **F15** (neu) Kadenz-Schätzer: Genauigkeit bei 10 Hz ohne Anti-Alias-Filter, Autokorrelation vs. FFT, Verhalten ohne Armschwung – nur per gekennzeichneten Aufnahmen entscheidbar (§1.8).
+* **F16** (neu) Bluetooth-Physical-Activity-Monitor-Service-Spec – nicht gelesen; ob Record-Felder/UUIDs sich anlehnen sollten.
+* **F17** (neu) Tiefe des BMA-FIFO und Verhalten bei Überlauf; Filterwahl (CIC/FIR) und Ausgaberate 10 vs. 25 Hz (§1.8).
 
 ---
 
@@ -740,12 +840,17 @@ Zum Vergleich: der bestehende `Ppg`-Block (64-Punkt) belegt ≈ 0,85 KB; Phase B
 4. Workout-HF: Display darf ausgehen, HF dünn; nach PPGv2 neu bewerten.
 5. Phase B: keine Patentprüfung; nur publizierte akademische Verfahren; kein Brustgurt vor Bedarf.
 6. Copyright-Name: Handle `7Severian` bleibt.
-7. Upstream-Absicht: nichts wird mit Upstream-Fähigkeit geplant **außer dem Schrittzähler**; dafür gilt §U (Offenlegung, kleiner lesbarer Patch, Commit-/PR-Text von dir). **Keine Attribution-Zeilen** in Commits/PRs dieses Forks (S.2).
+7. Upstream-Absicht (korrigiert in Runde 3): Upstream-Fähigkeit wird nur für den **Schrittzähler** und die **Schritt-/HF-Historie** (Schicht U, §1.9) mitgeplant; Schlaf und Workout sind Fork-intern; dafür gilt §U (Offenlegung, kleiner lesbarer Patch, Commit-/PR-Text von dir). **Keine Attribution-Zeilen** in Commits/PRs dieses Forks (S.2).
 8. Lizenz/Header: neue Quelldateien `SPDX-License-Identifier: GPL-3.0-or-later`, Doku CC-BY-SA-4.0, Copyright `7Severian`.
 
 **Noch offen (zu treffen, wenn der Punkt dran ist):**
 
-* **Kadenz im Datenmodell (§1.8) – vor Schritt 2:** Empfehlung Weg B (Schätzer auf der Uhr, `CADENCE`-Record) + Roh-Schnappschuss-Ring ≤ 256 KiB + Kalibrierläufe. Zu bestätigen sind auch: Schnappschuss-Rate (≤ 1 / 10 min, ≤ 24/Tag), Ringgröße, und ob der BLE-Notify-Weg für Kalibrierläufe auf deinem Rechner möglich ist.
+* **Zwei-Schichten-Ablage (§1.9):** Schicht U (`/f`, `FITNESS`) getrennt von Schicht F (`/h`), mit der Kostenfolge ≈ +4,6 KB/Tag und doppeltem Block-Rewrite je Flush. Empfehlung: ja.
+* **#749-Rückmeldung:** Du schreibst (nicht ich) einen Kommentar in #749, bevor Upstream-Scheiben entstehen? Ich liefere Fakten und Zahlen (§U).
+* **FIFO-Labor-Mitschnitt in Schritt 1** (≤ 20 min, 100 Hz): ja/nein (§1.8).
+* **Sync nach Schritt 5:** (e) #749-konformer Dienst oder (d) FS-Client im GB-Fork – nach Codeberg-Lektüre und #749-Rückmeldung.
+
+* **Kadenz im Datenmodell (§1.8):** Weg B + Schnappschuss-Ring **bestätigt**. Noch zu bestätigen: Schnappschuss-Rate (≤ 1 / 10 min, ≤ 24/Tag) und Ringgröße (256 KiB). Kalibrierläufe: bestätigt, Skript und Laufliste liegen vor.
 * **Schrittzähler-Zielwerte** (A4: ≤ ±5 % Gehen, ≈ 0 bei Negativkontrollen) und das Testprotokoll – Abnahme in Schritt 1.
 * **Behandlung von Rückfall-Optionen** (A4 Punkt 4), falls Parametrierung nicht reicht.
 * **Smart-Wake: Bau oder nicht** nach vier Wochen eigener Schlafdaten (Schritt 7).
