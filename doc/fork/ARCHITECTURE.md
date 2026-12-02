@@ -9,20 +9,77 @@ Basis: InfiniTime-Tag **1.16.1**. Zielgerät: PineTime (nRF52832, 64 KiB RAM, 51
 
 Dieses Dokument enthält **keinen Feature-Code**. Setup, Baseline und Toolchain-Stand stehen in [`SETUP.md`](SETUP.md).
 
+**Stand Runde 2:** Strategie-Befunde, Schrittzähler-Messdaten und Entscheidungen sind eingearbeitet (Abschnitte **S**, **U**, **A4**); §11 ist durch die verbindliche Reihenfolge (Schritte 0–9) ersetzt. **Alles zu Gadgetbridge ist bis zum Lesen des echten Codeberg-Stands unverifiziert** (Markierung **[U]**, siehe §0).
+
 ## 0. Lesehinweise und Verlässlichkeit
 
-**Aufbau:** Teil **A** = Recherche am echten Code (A1 Ist-Zustand, A2 Vorarbeiten, A3 Gadgetbridge). Die **Abschnitte 1–13** folgen exakt deiner Gliederung (Datenmodell … Risiken). Teil **C** = Phase-B-Skizze, Teil **D** = offene Fragen und Entscheidungen.
+**Aufbau:** Teil **S** = Entscheidungsstand und Strategie, Teil **U** = Upstream-Lage, Teil **A** = Recherche am echten Code (A1 Ist-Zustand, A2 Vorarbeiten, A3 Gadgetbridge, A4 Schrittzähler). Die **Abschnitte 1–13** folgen exakt deiner Gliederung (Datenmodell … Risiken). Teil **C** = Phase-B-Skizze, Teil **D** = offene Fragen und Entscheidungen.
 
 Aussagen sind, wo es darauf ankommt, einer von drei Klassen zugeordnet:
 
 * **[V]** verifiziert – im Quelltext von 1.16.1 gelesen (Dateien sind genannt) oder in der Session ausgeführt.
 * **[A]** Annahme/Schätzung – begründet, aber nicht gemessen. Die Messung ist im Testplan (§12) eingeplant.
 * **[?]** offene Frage – hier konnte ich es nicht herausfinden; siehe §D1.
+* **[U]** unverifiziert – betrifft Gadgetbridge (Fähigkeiten, Format, Issues, Wiki). Quelle ist ein auf Dezember 2024 eingefrorener GitHub-Mirror, eine Websuche (Sekundärquelle) oder deine Angabe. **Bis der echte Codeberg-Stand gelesen ist, ist jede Aussage mit [U] nur eine Arbeitsannahme und trägt keine Entscheidung.**
+* **[M]** Angabe von dir (Messung/Beobachtung/Quelle), von mir nicht wiederholt oder nicht selbst gelesen.
 
 Zwei harte Lücken, die vieles bestimmen:
 
 1. **Es gibt keine selbst gebaute Firmware und damit keine eigenen Flash-/RAM-Zahlen.** Die ARM-Toolchain und das nRF5-SDK liegen hinter gesperrten Domains. Die Flash-Baseline stammt aus dem offiziellen 1.16.1-Release-Binary (§8). Die RAM-Baseline ist **unbekannt**.
-2. **Die Diskussionen zu den PRs und das Gadgetbridge-Hauptrepo waren nicht lesbar** (`github.com`-HTML/API und `codeberg.org` sind gesperrt). PR-Code konnte ich per `git fetch` lesen, die Gründe für Nicht-Merge nicht. Das GitHub-Mirror von Gadgetbridge steht auf Dezember 2024.
+2. **Die Diskussionen zu den PRs und das Gadgetbridge-Hauptrepo waren nicht lesbar** (`github.com`-HTML/API und `codeberg.org` sind gesperrt; die Freigabe von `codeberg.org`, `developer.arm.com` und `nsscprodmedia.blob.core.windows.net` ist angekündigt, aber noch nicht wirksam). PR-Code konnte ich per `git fetch` lesen, die Gründe für Nicht-Merge nicht. Das GitHub-Mirror von Gadgetbridge steht auf Dezember 2024.
+
+---
+
+## S. Entscheidungsstand und Strategie (Runde 2)
+
+### S.1 Zwei Befunde, die die Strategie ändern
+
+1. **Die Vision schließt Gesundheits-Tracking aus.** `doc/InfiniTimeVision.md` (Zeile 10): „InfiniTime is not to be used for medical or other health tracking purposes." **[V]** Schlaf, Workout und Gesundheits-Logging werden damit **nie upstream gemergt**. Das Rebase-Ziel bleibt, aber mit umgekehrter Begründung: nicht beitragen, sondern **Upstream-Verbesserungen aufnehmen**. Konsequenz: **Nichts wird mehr mit Blick auf Upstream-Fähigkeit geplant – außer dem Schrittzähler** (A4, Schritt 1).
+2. **`AI_USAGE.md` bindet Upstream-Beiträge.** (Einführung auf `upstream/main` durch `bd5ceff2`, 2026‑08‑16, PR #2472 **[V]**.) Für diesen Fork ist sie ohne Wirkung; für jeden Upstream-PR gilt sie voll (Details in §U).
+
+### S.2 Verbindliche Arbeitsregeln für diesen Fork
+
+* **Keine Attribution-Zeilen:** keine Co-Authored-By-Zeilen, keine Session-Links, keine Erwähnung des KI-Werkzeugs oder seines Herstellers in Commits, PR-Texten oder Repo-Dateien.
+* **Upstream-Kennzeichnung:** Baue ich etwas, das upstream gehen soll, sage ich es **ausdrücklich** und halte den Patch **klein genug, dass er vollständig gelesen werden kann**. Commit- und PR-Text schreibst du selbst.
+* **Abnahme:** Nach jedem Punkt aus §11 **stoppe ich** und warte auf deine Abnahme.
+* **Sealed-Uhr-Regel:** Eigene Änderungen kommen erst auf die Uhr, nachdem ein **unveränderter 1.16.1-Build** die ganze Kette (Build → DFU → OTA → Validate/Rollback) bestanden hat (§11 Schritt 0). Nicht verhandelbar.
+
+### S.3 Entschiedene Punkte (ersetzen die entsprechenden D2-Fragen)
+
+| # | Entscheidung | Wirkung im Plan |
+|---|---|---|
+| 1 | Domains `developer.arm.com`, `nsscprodmedia.blob.core.windows.net`, `codeberg.org` werden von dir freigegeben. Gadgetbridge-Stand im Plan ist ein Dezember‑2024-Mirror, das offizielle Wiki ist ebenfalls veraltet. | Vor jeder Gadgetbridge-Aussage erst den echten Codeberg-Stand lesen; bis dahin alles **[U]** (A3, §7). |
+| 2 | **Sync:** zuerst (b) BLE-FS + Linux-Tool, später (d) FS-Client in einem Gadgetbridge-Fork. **Kein eigener GATT-Service, solange Issue #749 offen ist** (nach deiner Angabe; Issue nicht von mir gelesen **[U][M]**). | §7 – Option (a) fällt aus der Planung. |
+| 3 | **Basis bleibt 1.16.1.** Vor dem Start des Smart-Wake-Alarms (§11 Schritt 7) wird neu geprüft: `main` hat Multi-Alarm, und der Wecker soll auf der Alarm-Infrastruktur aufbauen. Für alles davor ist 1.16.1 richtig. | §3, §10, §11. |
+| 4 | **Workout-HF:** Display darf ausgehen, HF dünn. Dichte HF kostet Akku für Daten, die wegen Cadence-Locking unzuverlässig sind. **Neu bewerten, sobald PPGv2 gelandet ist.** | §4.3. |
+| 5 | **Phase B:** keine Patentprüfung; nur publizierte akademische Verfahren, **nicht** nach Patentansprüchen implementieren. Brustgurt: keiner vorhanden; Anschaffung erst, wenn Phase B konkret wird. | §C, §D2. |
+| 6 | **Copyright-Name:** der Handle `7Severian` bleibt. | §D2. |
+
+### S.4 Rolle von Schritt 1 (Schrittzähler) für das Datenformat
+
+Falls die BMA-Konfiguration (Schrittzähler-Parameter, ggf. Aktivitäts-Ausgabe) die **Rohdaten** beeinflusst, betrifft das auch die Schlaferkennung. **Das Datenformat (§1) wird deshalb erst nach Schritt 1 festgeschrieben** (§11 Schritt 2). Bis dahin ist §1 ein Entwurf. Meine Annahme **[A]**: Die Schrittzähler-Parameter wirken nur auf die On-Chip-Feature-Engine, nicht auf die Beschleunigungs-Ausgaberegister; Schritt 1 prüft das, indem er die Rohwerte vor und nach der Umparametrierung vergleicht.
+
+---
+
+## U. Upstream-Lage – was ist realistisch beitragbar, was nicht
+
+**Quellen:** `doc/InfiniTimeVision.md` **[V]** und `AI_USAGE.md` **[V]** (nur auf `upstream/main`, nicht in 1.16.1).
+
+| Teil | Upstream-fähig? | Begründung |
+|---|---|---|
+| Sleep-Tracking, Workout-App, Statistik-App, Langzeit-Logging, Sync-Format, Atemübung (als Gesundheitsfunktion), Smart-Wake | **Nein** | Vision: kein Gesundheits-Tracking. Wird nicht geplant, nicht vorbereitet, nicht angeboten. |
+| Schrittzähler-Korrektur (Schritt 1) | **Möglich, einziger Kandidat** | Schritte sind bereits Funktion von InfiniTime (`MotionController`, `MotionService`); ein Fehler in der Sensor-Parametrierung ist ein Bug-Fix, kein neues Gesundheitsfeature. Ob Maintainer das so sehen, ist **[?]** offen. |
+| Rebase-Berührungspunkte (§10) | – | Reine Fork-Wartung. |
+
+**Regeln für einen Upstream-Patch (aus `AI_USAGE.md`, sinngemäß; Nummern = dortige Vereinbarung):**
+
+* (1) KI-Nutzung muss offengelegt werden – auch bei Inhalten, die durch einen KI-Vorschlag motiviert waren.
+* (4) **Commit-Texte, PR-Texte, Dokumentation, Code-Kommentare und Issue-Texte** dürfen nicht KI-generiert sein. Konsequenz: Ich liefere für einen Upstream-Patch den Code **ohne Kommentare** oder du schreibst sie neu; Commit- und PR-Text schreibst du allein.
+* (6) Kein autonomes „Vibe-Coding": Du musst den Code lesen **und verstehen**. Deshalb: Patch **klein genug zum vollständigen Durchlesen**, jede Änderung einzeln erklärbar (Ziel: wenige Dutzend Zeilen in 1–2 Dateien).
+* (7) Keine Co-Authored-By-Zeilen o. ä. – deckt sich mit S.2.
+* (5) KI-Review ist verboten; das gilt für den Upstream-Prozess, nicht für den Fork.
+
+**Praxis:** Ich sage vor Beginn von Schritt 1 und noch einmal bei der Übergabe ausdrücklich, welcher Teil des Diffs upstream-tauglich gedacht ist, und halte ihn von den Fork-Teilen (Debug-Anzeige, Messhilfen) **getrennt**, sodass der Upstream-Patch als eigener, sauberer Commit auf einem eigenen Branch ab `main` steht. Ob du ihn einreichst, entscheidest du; das Rebase-Ziel hängt davon nicht ab.
 
 ---
 
@@ -81,7 +138,7 @@ Alle Code-Befunde stammen aus `git fetch upstream pull/<n>/head` und wurden gele
 
 ### Gadgetbridge-Fork `Gadgetbridge-infinisleep-tracking` (Codeberg)
 
-**Nicht lesbar [?]** (`codeberg.org` gesperrt). Aus einer Websuche (Sekundärquelle, nicht von mir im Repo geprüft): README sagt, Schlaf wird als *Light Sleep, nie Deep* gemeldet; HF und Schlafzeiten seien „real"; letzter Commit 2026‑07‑29 „PineTime: collect the activity log the watch records while away". Das spricht für eine funktionierende „Nachladen-nach-Abwesenheit"-Pipeline – **für welches Wire-Format und gegen welchen InfiniTime-Fork, ist unbekannt.** Konkrete Frage an dich/Zugriff: Format und GATT-/FS-Weg dieses Forks (§D1, F3).
+**Nicht lesbar [?][U]** (`codeberg.org` gesperrt). Aus einer Websuche (Sekundärquelle, nicht von mir im Repo geprüft): README sagt, Schlaf wird als *Light Sleep, nie Deep* gemeldet; HF und Schlafzeiten seien „real"; letzter Commit 2026‑07‑29 „PineTime: collect the activity log the watch records while away". Das spricht für eine funktionierende „Nachladen-nach-Abwesenheit"-Pipeline – **für welches Wire-Format und gegen welchen InfiniTime-Fork, ist unbekannt.** Konkrete Frage an dich/Zugriff: Format und GATT-/FS-Weg dieses Forks (§D1, F3).
 
 ### Upstream-Projekt „Health/Fitness data storage and expose to companion app"
 
@@ -89,11 +146,13 @@ Alle Code-Befunde stammen aus `git fetch upstream pull/<n>/head` und wurden gele
 
 ---
 
-## A3. Gadgetbridge-Seite (Mirror-Stand 2024‑12‑22, `a0948ee`) [V, aber veraltet]
+## A3. Gadgetbridge-Seite (Mirror-Stand 2024‑12‑22, `a0948ee`) [U – unverifiziert, veraltet]
 
-Quelle: `devices/pinetime/*`, `service/devices/pinetime/PineTimeJFSupport.java` aus dem GitHub-Mirror. Der Mirror ist seit dem Umzug nach Codeberg eingefroren; ein Release `2026_11_00` existiert laut Websuche. **Alles hier muss gegen den heutigen Codeberg-Stand geprüft werden [?].**
+> **UNVERIFIZIERT.** Dieser Abschnitt beschreibt einen auf Dezember 2024 eingefrorenen GitHub-Mirror, nicht den heutigen Stand. Das offizielle Wiki ist ebenfalls veraltet. **Keine Aussage hierunter darf eine Entscheidung tragen**, bevor der echte Codeberg-Stand gelesen wurde (§11 Schritt 0, nach Domain-Freigabe). Zu klären: Fetch-/Sync-Pfad, Heart-Rate- und Motion-Behandlung, Schlaf-Typen, Alarm-Slots, Umgang mit BLE-FS, Issue #749.
 
-| Punkt | Befund (Mirror) |
+Quelle: `devices/pinetime/*`, `service/devices/pinetime/PineTimeJFSupport.java` aus dem GitHub-Mirror. Der Mirror ist seit dem Umzug nach Codeberg eingefroren; ein Release `2026_11_00` existiert laut Websuche **[U]**.
+
+| Punkt | Befund (Mirror, **[U]**) |
 |---|---|
 | Gelesene/abonnierte Services | Alert Notification, Current Time (schreiben), Device Information, Battery, Music, Weather, Simple Weather, Navigation, **Motion** (nur Step-Count-Notify; Raw-XYZ-Notify auskommentiert wegen Issue #2527), **Heart Rate** (Notify auf `0x2A37`). **Kein** `FEBB`-BLE-FS, **kein** DFU-FS-Client außer Firmware-Flash. |
 | Schritte | Notification-Wert wird mit Tageswert verglichen; Differenz wird als `PineTimeActivitySample` mit **Empfangszeit des Handys** gespeichert, `rawKind = UNKNOWN`. Erste Synchronisation des Tages wird „in Quarantäne" gehalten. |
@@ -102,11 +161,52 @@ Quelle: `devices/pinetime/*`, `service/devices/pinetime/PineTimeJFSupport.java` 
 | Schlaf/Workout | Kein Schlaf-Typ, keine Sessions, kein Konzept für HF-Qualität. |
 | Alarme | `getAlarmSlotCount() = 0`. |
 
-**Was in Gadgetbridge geändert werden müsste:** (1) Abholen eines Logs nach Reconnect (neuer Fetch-Pfad, `supportsActivityDataFetching=true`), (2) Parser für unser Format, (3) Persistenz mit **Gerätezeit** statt Handy-Empfangszeit, (4) Abbildung auf GB-ActivityKinds, **ohne** mehr zu behaupten als wir messen (§2.1), (5) ein Feld/Marker für HF-Qualität – das GB-Schema (`PineTimeActivitySample`) hat dafür nichts; Erweiterung per greenDAO-Migration oder eigene Tabelle. Aufwand und Wartungslast: §7.
+**Was in Gadgetbridge geändert werden müsste [U] (nur gültig, falls der Mirror-Stand noch zutrifft):** (1) Abholen eines Logs nach Reconnect (neuer Fetch-Pfad, `supportsActivityDataFetching=true`), (2) Parser für unser Format, (3) Persistenz mit **Gerätezeit** statt Handy-Empfangszeit, (4) Abbildung auf GB-ActivityKinds, **ohne** mehr zu behaupten als wir messen (§2.1), (5) ein Feld/Marker für HF-Qualität – das GB-Schema (`PineTimeActivitySample`) hat dafür nichts; Erweiterung per greenDAO-Migration oder eigene Tabelle. Aufwand und Wartungslast: §7.
+
+---
+
+## A4. Schrittzähler – Befund und Diagnoseplan (Priorität 1, §11 Schritt 1)
+
+### Messdaten **[M]** (nicht wiederholt, als gegeben behandelt)
+
+| Test | Soll | Gezählt | Abweichung |
+|---|---|---|---|
+| 50 echte Schritte | 50 | 62 | **+24 %** |
+| 5 Tassen in die Spülmaschine räumen, stehend | 0 | 10 | ≈ 2 Zähler je Armbewegung |
+
+Deutung (Hypothese **[A]**): Es wirkt, als gäbe es **keinen wirksamen Gang-Filter**, der eine Mindestfolge rhythmischer Schritte verlangt; einzelne Armbewegungen werden als Schritt-Paar gezählt. Das erklärt sowohl die Überzählung beim Gehen (Armschwung/Handgelenk-Zusatzpeaks) als auch den Fehlalarm im Stehen.
+
+### Befund im Code **[V]** (`src/drivers/Bma421.cpp`, `src/drivers/Bma421_C/bma423.h/.c`)
+
+* InfiniTime ruft aus dem BMA-Treiber nur `bma423_step_detector_enable(0)`, `bma423_feature_enable(BMA423_STEP_CNTR, 1)` und `bma423_reset_step_counter` auf. **`bma423_stepcounter_set_parameter()` wird nie aufgerufen, und `bma423_activity_output()` ebenso nicht.** Der Chip läuft mit **Werkseinstellungen** der Feature-Engine.
+* Die Schnittstelle existiert und ist für BMA423- **und** BMA425-Chip-IDs implementiert:
+  * `struct bma423_stepcounter_settings` mit **25 `uint16_t`-Parametern** (`param1 … param25`). Die Bedeutung der Felder ist im Header **nicht dokumentiert**; die API-Kommentare erwähnen nur die Parameter 1–7 **[V]**.
+  * `bma423_stepcounter_set_parameter` / `bma423_stepcounter_get_parameter` (Offset `BMA423_STEP_CNTR_PARAM_OFFSET`).
+  * `bma423_step_counter_set_watermark` (Interrupt-Schwelle; ungenutzt, da keine Interrupts).
+  * `bma423_activity_output(uint8_t *)` liefert **0 = stationär, 1 = Gehen, 2 = Laufen, 3 = ungültig** (`BMA4_ACTIVITY_OUT_ADDR`); Feature-Maske `BMA423_STEP_ACT`.
+* Der Chip kann es also **[M]**: Eine Studie auf der PineTime („Open source step counter algorithm for wearable devices", 10 Probanden, 8 Szenarien) nennt **94 % mittlere Genauigkeit** für den eingebauten BMA421-Zähler. Von dir genannt, von mir **nicht gelesen** – Details (Parametrierung? Handgelenk-Platzierung?) sind offen.
+
+### Offene Fragen für Schritt 1
+
+1. **Welche der 25 Parameter sind relevant?** Aus dem Header nicht ableitbar. Quellen zu prüfen: Bosch-Datenblatt/Application Note BMA423/BMA425 (`developer.arm.com` gehört nicht dazu – Domain für Bosch-Dokumente ggf. **neu zu nennen**), Bosch-Referenztreiber (`BMA423-Sensor-API`, Beispiele), und die genannte Studie. Ohne belastbare Quelle **rate ich keine Werte**.
+2. **Woher kommen vernünftige Werte?** Vorgehen: zuerst die **Ist-Werte per `get_parameter` auslesen** (Debug-Anzeige, §11 Schritt 1) – das zeigt, ob Werkseinstellungen überhaupt vom Bosch-Beispiel abweichen und ob die Feature-Engine auf der Uhr (BMA421- vs. BMA425-Blob, F10) so antwortet, wie die Header-Doku sagt.
+3. **Wie testen, reproduzierbar?** Protokoll (Entwurf, von dir abzunehmen):
+   * Feste, vorab gemessene Strecken oder **Zählung mit Handzähler/Tally** (eine Person zählt, die Uhr zählt), jeweils **3 × 100 Schritte** je Bedingung: normales Tempo, langsam, schnell; Hand am Körper schwingend, Hand in Tasche/Handlauf, Hand tragend (Tasche).
+   * **Negativkontrollen** je 2 min: Tassen-Test (5 Tassen), Tippen am PC, Zähneputzen, Autofahrt (Beifahrer), stehend telefonieren.
+   * Je Lauf **Zähler vor/nach** ablesen (Debug-Anzeige), Fehler in % und absolut dokumentieren; vorher/nachher mit identischem Protokoll. Ziel: Fehler beim Gehen **≤ ±5 %** und **≈ 0** bei Negativkontrollen (Zielwerte sind Vorschlag, deine Entscheidung).
+   * Dieselbe Strecke mehrfach, damit Streuung sichtbar wird; ein einzelner 50-Schritt-Test sagt wenig über die Streuung.
+4. **Reicht Parametrierung?** Falls nicht (Armbewegungen bleiben zu empfindlich), Rückfall-Optionen **[A]**: (i) Zähler nur bei `activity_output ∈ {Gehen, Laufen}` übernehmen (Semantik und Zuverlässigkeit **[?]**, per Messung); (ii) eigener Schrittdetektor aus den 10-Hz-Daten (Gehen ≈ 2 Hz, Laufen ≈ 3 Hz liegen unter 5 Hz; Auflösung grob). (ii) wäre deutlich mehr Code und **nicht** upstream-klein; erst nach Messung entscheiden.
+5. **Rohdaten-Wirkung:** Ändert `set_parameter` die XYZ-Ausgabe? Messen: gleiche Bewegung vor/nach, Rohwerte vergleichen (S.4).
+
+### Upstream-Bezug
+
+Schritt 1 ist der **einzige Teil des Plans mit Upstream-Potenzial** (§U). Ich markiere, was davon upstream gedacht ist, und halte diesen Teil getrennt und klein.
 
 ---
 
 ## 1. Datenmodell & Storage
+
+> **Entwurfsstand.** Das Format wird **erst nach Schritt 1** (Schrittzähler, A4) festgeschrieben und in Schritt 2 mit echten RAM-Zahlen finalisiert (S.4).
 
 ### 1.1 Anforderungen aus Phase A/B
 
@@ -271,6 +371,8 @@ Die 10-Hz-Abfrage läuft **ohnehin** (§A1). Zusatzkosten der Aktivitätsakkumul
 
 ## 3. Smart-Wake-Wecker
 
+**Stand Runde 2:** Smart-Wake wird erst **nach** der Statistik-App und erst entschieden, wenn du echte eigene Schlafdaten gesehen hast (§11 Schritt 7). Überzeugt die Phasenerkennung nach **vier Wochen** nicht, wird er nicht gebaut. Unmittelbar vor Schritt 7 wird die **Basis neu geprüft** (Upstream-`main` hat Multi-Alarm mit `index`-API; der Wecker soll auf der Alarm-Infrastruktur aufbauen).
+
 ### 3.1 Bringt es etwas?
 
 Ehrliche Antwort: **vermutlich wenig, und nicht messbar belegbar auf diesem Gerät.** Wecken „in der Leichtschlafphase" setzt eine Phasenerkennung voraus, die wir nicht haben (§2.1). Was wir haben, ist **Bewegung**: Eine erkannte unruhige Phase im Fenster ist ein plausibler, aber schwacher Proxy für leichten Schlaf/Aufwachnähe. Realistischer Nutzen: (a) der Wecker klingelt im Mittel etwas früher als die Obergrenze, gerade wenn man ohnehin unruhig war, (b) ein sanfter Vibrationsanstieg. Ob das subjektiv besser ist als ein fester Wecker, ist ohne Referenzgerät nur über eigenes Tagebuch zu prüfen (§12). Ich verspreche keine Verbesserung.
@@ -314,7 +416,7 @@ Running/Paused ──Akku≤5 %/Reboot-Recovery──▶ Saved(reason)
 
 ### 4.3 Display-aus, Reboot, leerer Akku
 
-* **Display-aus:** Die Session läuft in `SystemTask`/Recorder weiter; Epochen entstehen weiter (10-Hz-Polling läuft). **HF bei Display-aus ist an die Nutzer-Einstellung gebunden** (§A1). Zwei Varianten: (a) Wake-Lock (`DisableSleeping`) mit niedriger Helligkeit während der Session – gute HF-Dichte, hoher Akkuverbrauch (LCD dominiert, [A]); (b) Display darf ausgehen, HF dünn (Hintergrundintervall). **Empfehlung:** (a) wählbar, Standard (b) mit Hinweis, weil Standardverhalten des Akkus unangetastet bleiben soll. Entscheidung bei dir (§D2).
+* **Display-aus:** Die Session läuft in `SystemTask`/Recorder weiter; Epochen entstehen weiter (10-Hz-Polling läuft). **HF bei Display-aus ist an die Nutzer-Einstellung gebunden** (§A1). Zwei Varianten: (a) Wake-Lock (`DisableSleeping`) mit niedriger Helligkeit während der Session – gute HF-Dichte, hoher Akkuverbrauch (LCD dominiert, [A]); (b) Display darf ausgehen, HF dünn (Hintergrundintervall). **Entschieden (S.3 #4):** (b) – das Display darf ausgehen, die HF ist dünn. Dichte HF kostet Akku für Daten, die wegen Cadence-Locking ohnehin unzuverlässig sind. Variante (a) wird **nicht** gebaut; **neu bewerten, sobald PPGv2 gelandet ist.**
 * **Reboot:** `active.dat` → Session wird mit `recovered` geschlossen; **nie** automatisch fortgesetzt.
 * **Akku leer:** bei ≤ 5 % Flush + SESSION_END(`battery`); danach nichts mehr. Beim Hard-Off geht höchstens das letzte Flush-Intervall verloren (Workout: ≤ 60 s, §1.6).
 
@@ -350,7 +452,9 @@ Klein halten: **eine App, zwei Programme, Vibration + kleine LVGL-Animation**, g
 
 ## 7. Sync-Architektur – Entscheidungsvorlage
 
-Ausgangslage (§1, §1b): Gadgetbridge (Mirror) holt nichts nach, speichert Handy-Zeit, kennt keine Qualität/Schlaf/Sessions. **Wer ein Ziel „Sync zu Gadgetbridge" hat, pflegt am Ende ein zweites Repo (GB-Fork)** – bei Optionen (a) und (d) sicher, bei (b) nur ein kleines Linux-Tool, bei (c) idealerweise keins.
+> **Alle Gadgetbridge-Aussagen in diesem Abschnitt sind [U] unverifiziert** (Mirror-Stand Dezember 2024, siehe A3). Sie werden erst nach dem Lesen des Codeberg-Stands zu Entscheidungsgrundlagen.
+
+Ausgangslage (A3, [U]): Gadgetbridge (Mirror) holt nichts nach, speichert Handy-Zeit, kennt keine Qualität/Schlaf/Sessions. **Wer ein Ziel „Sync zu Gadgetbridge" hat, pflegt am Ende ein zweites Repo (GB-Fork)** – bei Optionen (a) und (d) sicher, bei (b) nur ein kleines Linux-Tool, bei (c) idealerweise keins.
 
 | | **(a) Eigener GATT-Service + GB-Fork** | **(b) Logs als Dateien über BLE-FS + eigenes Linux-Tool** | **(c) Upstream-Protokoll mitgestalten** | **(d) BLE-FS-Client in einem GB-Fork** (Variante von a/b) |
 |---|---|---|---|---|
@@ -366,14 +470,14 @@ Ausgangslage (§1, §1b): Gadgetbridge (Mirror) holt nichts nach, speichert Hand
 | Durchsatz | Notify-Pacing, gut kontrollierbar | READ-Pacing des FS-Protokolls; 3 MiB Voll-Sync dauert ~Minuten **[A, nicht gemessen]**; inkrementell (19 KB/Tag) Sekunden | – | wie (b) |
 | Entwicklungsrisiko | zwei Seiten gleichzeitig debuggen | geringstes: Format lässt sich in Sim + Linux-Tool + `littlefs-do` testen | Abhängigkeit von Fremdzeitplänen | GB-Seite aufwändig |
 
-**Zu (c):** Die Vision sagt ausdrücklich „InfiniTime is not to be used for medical or other health tracking purposes", und `AI_USAGE.md` (Upstream-`main`) verbietet KI-erzeugte Commit-Texte, Doku und Co-Author-Zeilen sowie autonomes Vibe-Coding. Dieser Fork ist davon nicht betroffen, **jede Upstream-Einreichung wäre es** (und dieser Plan/Code stammt von KI). (c) ist deshalb kein Pfad, auf den ich Pläne stütze; das Format ist aber so beschrieben, dass man es später anbieten könnte.
+**Zu (c):** Die Vision sagt ausdrücklich „InfiniTime is not to be used for medical or other health tracking purposes", und `AI_USAGE.md` (Upstream-`main`) verbietet KI-erzeugte Commit-Texte, Doku, Code-Kommentare und Co-Author-Zeilen sowie autonomes Vibe-Coding (§U). (c) ist deshalb **kein Pfad** und wird nicht verfolgt.
 
-**Empfehlung (Entscheidung bei dir):** zweistufig.
+**Entschieden (S.3 #2):** zweistufig. Option (a) – eigener GATT-Service – **entfällt, solange Issue #749 offen ist** (Angabe von dir, nicht von mir gelesen [U][M]).
 
 1. **Jetzt (b):** Das Datenformat und die Speicherung lassen sich ohne jede GB-Arbeit und ohne Firmware-Protokoll ausliefern. Ein kleines Linux-Tool holt `/h/*.7l` per BLE-FS und lädt es in SQLite/CSV; im Simulator liefert `littlefs-do` dieselben Dateien. Das reicht, um Sleep/Workout/Phase B ernsthaft zu entwickeln und zu validieren.
-2. **Später (d) statt (a):** Wenn Gadgetbridge das Ziel bleibt, einen **FS-Client in einem GB-Fork** bauen (liest dieselben Dateien) statt einen neuen GATT-Service zu erfinden: kein Firmware-Mehraufwand, keine zusätzlichen Upstream-Berührungspunkte. Nachteil: dauerhaftes BLE-FS-Enable (Sicherheitsfrage) und kein Live-Kanal. Wer Live-HF und Fernsteuerung braucht, wählt (a).
+2. **Später (d):** **FS-Client in einem GB-Fork** (liest dieselben Dateien): kein Firmware-Mehraufwand, keine zusätzlichen Upstream-Berührungspunkte. Nachteil: dauerhaftes BLE-FS-Enable (Sicherheitsfrage F5) und kein Live-Kanal. Ob (d) überhaupt gangbar ist, hängt vom echten Codeberg-Stand ab [U] (§11 Schritt 5 liefert nur (b); (d) wird erst danach entschieden).
 
-Wichtig: Ich konnte den heutigen GB-Stand (Codeberg) und den Infinisleep-Fork nicht lesen; der Aufwand für (a)/(d) ist daher grob **[A]**.
+Wichtig: Ich konnte den heutigen GB-Stand (Codeberg) und den Infinisleep-Fork nicht lesen; der Aufwand für (d) ist daher grob **[A][U]**.
 
 ---
 
@@ -392,7 +496,7 @@ Schätzmethode: Thumb-2 bei `-Os` ≈ 8–12 B/Quellzeile Logik, LVGL-lastiger U
 | Smart-Wake | 2–3 | ≈ 50 | |
 | Atemübung | 3–4 | ≈ 30 | |
 | Sync: (b)/(d) | 0 | 0 | kein Firmware-Code |
-| Sync: (a) | 3–4 | ≈ 200 | falls gewählt |
+| Sync: (a) | 3–4 | ≈ 200 | entfällt (S.3 #2), nur der Vollständigkeit halber |
 | **Phase A gesamt** | **≈ 26–37** | **≈ 1 000–1 500** | |
 | Phase B (DSP, später) | 4–7 | **≈ 3 500** (siehe §C) | |
 | **Phase A + B** | **≈ 30–44** | **≈ 5 000** | |
@@ -428,7 +532,7 @@ Fork-Code lebt in neuen Verzeichnissen: `src/components/health/**`, `src/display
 | `src/main.cpp` | Hub-Objekt anlegen, `Register`, `Init` (≈ 5 Zeilen) | Lebenszeit/Verdrahtung |
 | `src/systemtask/SystemTask.h/.cpp` | 1 Pointer-Mitglied + Setter; **1 Aufruf** `health->OnMotion(...)` in `UpdateMotion()`; Hub führt Flush (Wake-Klammer) im selben Thread aus | einziger 10-Hz-Takt, einziger sicherer Schreibkontext |
 
-**Nicht** angefasst: `Settings.*`, `AlarmController.*`, `Ppg.*`, `HeartRateTask.*`, `FS.*`, `MotorController.*`, `NimbleController.*` (nur bei Sync-Option (a)), `Bma421.*`, Bootloader, `FirmwareValidator.*`, `sdk_config.h`, `FreeRTOSConfig.h`.
+**Nicht** angefasst: `Settings.*`, `AlarmController.*`, `Ppg.*`, `HeartRateTask.*`, `FS.*`, `MotorController.*`, `NimbleController.*` (nur bei Sync-Option (a), entfällt), `Bma421.*`, Bootloader, `FirmwareValidator.*`, `sdk_config.h`, `FreeRTOSConfig.h`.
 
 **Optionale spätere Eingriffe** (jeweils einzeln begründet): `HeartRateTask::HandleSensorData` (Phase-B-Hook, Compile-Schalter; größter Rebase-Hotspot), `HeartRateTask` Option H (Messanfrage für Sessions, damit die Nutzer-Einstellung nicht angefasst wird), `NimbleController` (nur bei Option (a)).
 
@@ -436,20 +540,24 @@ Fork-Code lebt in neuen Verzeichnissen: `src/components/health/**`, `src/display
 
 ---
 
-## 11. Implementierungs-Reihenfolge (jeder Schritt OTA-fähig und einzeln testbar)
+## 11. Implementierungs-Reihenfolge (verbindlich, nach jedem Punkt Stopp zur Abnahme)
 
-1. **Build-Baseline + Rollback-Probe.** Keine Funktionsänderung: Toolchain-Domains freigeben, Build reproduzieren (Größe = Referenz ±), DFU hochladen. **Absichtlich einmal nicht auf „Validate" tippen**, um das Zurückrollen an *deiner* Uhr zu sehen. (Das ist der kleinste Schritt und beseitigt die größte Unsicherheit.)
-2. **Fork-Stub:** leere App „7os" mit einem Label; ändert nur Registrierung (`Apps.h.in`, CMake, `DisplayApp`, `main.cpp`). Testet Berührungspunkte, DFU, Validate.
-3. **Core-Format + Host-Tests** (reine Logik: Record, CRC, Parser, Ring-Entscheidung, Klassifikator-Gerüst) – nur Cloud, keine Firmware-Wirkung. Dann Firmware: Recorder schreibt **nur** das 5-min-Tageslog (ohne HF), Debug-Seite zeigt Zähler und freie Blöcke; Safe-Mode-Schalter (§13, R1) schon jetzt.
-4. **Linux-Tool (Option b):** `littlefs-do`-/BLE-FS-Lesen, Parser, CSV. Validiert Schreib-Pfad und Wear-Annahmen über Tage.
-5. **Sleep-Session (manuell, ohne HF)** + Klassifikator + Sleep-Screens.
-6. **HF-Aufzeichnung + Qualitätsmaß (Phase A)** + UI-Kennzeichnung unsicherer Werte; Akku-A/B-Nächte.
-7. **Workout-App.**
-8. **Statistik-App** (Stundenaggregate).
-9. **Smart-Wake-Adapter** (zuerst gegen 1.16.1-Alarm, dann gegen Upstream-Multi-Alarm im Rebase-Test).
-10. **Atemübung.**
-11. **Sync nach Gadgetbridge** (je nach Entscheidung (d)/(a)).
-12. **Phase B:** Labor-Aufnahme → Offline-Auswertung → erst dann Firmware.
+Die Reihenfolge stammt von dir. Jeder Punkt endet mit einer Übergabe; ohne deine Abnahme beginne ich den nächsten nicht. Auf die Uhr kommt nur, was **nach** Schritt 0 gebaut wird.
+
+| # | Punkt | Inhalt / Ergebnis | Abnahme |
+|---|---|---|---|
+| **0** | **Build-Kette, RAM-Baseline, unveränderter 1.16.1-Build** | Toolchain-Domains offen → Toolchain/SDK installieren (Setup-Zeilen in `SETUP.md`), Build reproduzieren (Flash-Größe ≈ offizielles Image), **RAM-Baseline messen** (`arm-none-eabi-size`; Heap per SystemInfo-App), **unveränderten 1.16.1** bauen und die DFU-Datei übergeben. Du flashst ihn zuerst und prüfst die ganze Kette (Build → DFU → OTA → Validate-Rollback) auf bekanntem, gutem Code. **Eigene Änderungen kommen erst danach auf die Uhr.** Auf einer sealed Uhr nicht verhandelbar. Dazu: echten **Codeberg-Stand zu Gadgetbridge lesen** (A3/§7 von [U] auf verifiziert/korrigiert umstellen). | DFU-Kette läuft; Zahlen im Plan (§8) |
+| **1** | **Schrittzähler** | Diagnose aus den Messdaten (A4), Parametrierung des BMA-Schrittzählers (Quellen für die 25 Parameter klären), **reproduzierbarer Test** (Protokoll A4), verifizierbarer Fix. Zugleich der Test der Arbeitskette an etwas Messbarem, eine Aussage, ob der Motion-Verarbeitung zu trauen ist, und – falls die BMA-Konfiguration die Ursache ist – Klarheit über die **Rohdaten für das Sleep-Tracking, bevor ein Datenformat feststeht**. **Einziger upstream-tauglicher Teil (§U):** wird getrennt, klein und ohne Kommentare/Texte von mir übergeben; Commit-/PR-Text schreibst du. | Messprotokoll bestanden; Rohdaten-Befund |
+| **2** | **Motion-Logging** | Speicherformat festschreiben und implementieren (§1, nun mit echten RAM-Zahlen statt Schätzungen). Zuerst reine Logik und Host-Tests in der Cloud, dann Firmware: Recorder schreibt nur das 5-min-Tageslog, Debug-Seite zeigt Zähler/freie Blöcke; Safe-Mode-Schalter (R2). | Daten über Tage auf der Uhr; Wear-Wert plausibel |
+| **3** | **Schlaferkennung auf den geloggten Daten** | Klassifikator (§2) zuerst offline auf deinen echten Logs, dann Sleep-Screens; Validierung nach §12.4 (Tagebuch, Marker-Taste, Negativkontrolle). | Erkennung gegen Tagebuch plausibel |
+| **4** | **Statistik-App** | Stundenaggregate und Wochen-/Monatsansicht (§5). **Danach hast du eine brauchbare Uhr ohne jede Companion-Arbeit (Zwischenziel).** | Zwischenziel erreicht |
+| **5** | **Sync: BLE-FS + Linux-Tool** | Option (b) (§7): Linux-Tool holt `/h/*.7l`, Parser, CSV/SQLite. Das Linux-Tool kann bereits für Schritt 2–4 als Lesehilfe entstehen. Vorher Sicherheitsfrage F5 klären. | Tool holt Daten verlässlich |
+| **6** | **Workout-App** | FSM + Screens (§4); HF dünn, Display darf ausgehen (S.3 #4); Distanz/Pace als Schrittschätzung gekennzeichnet. | Workout über echte Läufe |
+| **7** | **Smart-Wake-Wecker** | **Erst entscheiden, nachdem du echte eigene Schlafdaten gesehen hast.** Überzeugt die Phasenerkennung nach **vier Wochen** nicht, wird er **nicht** gebaut. Vorher **Basis neu prüfen** (Multi-Alarm auf `main`, Alarm-Infrastruktur wiederverwenden). | Entscheidung bei dir |
+| **8** | **Atemübung** | Klein, jederzeit einschiebbar (§6). | – |
+| **9** | **Phase B, HF-Fusion** | Zuletzt, und erst nach PPGv2 (§C). Brustgurt erst dann anschaffen. | – |
+
+Nicht in dieser Liste, weil beendet bzw. entfallen: Fork-Stub (Registrierung wird in Schritt 2 mitgenommen), Gadgetbridge-Sync (d) (erst nach Lesen des Codeberg-Stands und Schritt 5; Option (a) entfällt).
 
 ---
 
@@ -475,7 +583,7 @@ BMA-/HRS3300-Verhalten, Akku, SPI-Flash im Dauerbetrieb, BLE/GB-Sync, Vibration,
 
 **Sicher mit nur OTA + Validate-Rollback:**
 
-1. Schritt 1 (§13) probiert das Rollback **einmal gezielt** aus.
+1. §11 Schritt 0 bringt zuerst den **unveränderten 1.16.1-Build** auf die Uhr; dort kann das Rollback **einmal gezielt** ausprobiert werden (Validate absichtlich nicht tippen).
 2. Jedes OTA-Image bekommt **keine** neuen Boot-Pfade: Fork-Code initialisiert sich erst **nach** `FirmwareValidator::IsValidated()` und frühestens 60 s nach Boot (R1); bis zum Validate-Bildschirm läuft nur Upstream.
 3. **Safe-Mode:** ein in `.noinit` gehaltener Reboot-Zähler (Fork-eigener Abschnitt, nicht der Upstream-`NoInit`-Block) deaktiviert alle Fork-Subsysteme nach ≥ 3 Resets in < 5 min – ein latenter Crash nach dem Validate rollt der Bootloader **nicht** zurück.
 4. Nach Validate: erst ein bis zwei Tage Normalbetrieb **ohne** Sessions; Sessions erst danach.
@@ -506,7 +614,7 @@ BMA-/HRS3300-Verhalten, Akku, SPI-Flash im Dauerbetrieb, BLE/GB-Sync, Vibration,
 | R8 | Zeit ungültig nach Akku leer | falsche Zeitstempel | `clock_invalid`-Flag + TIMESYNC (§1.3) |
 | R9 | Akku-Überraschung (HF-Intervall, Display-Policy) | Laufzeit sinkt | A/B-Messung, Voreinstellungen konservativ |
 | R10 | Ältestes-löschen ohne Sync | Datenverlust nach 130–255 Tagen | DROP-Record + Warnung > 30 Tage ohne Sync |
-| R11 | BLE-FS dauerhaft aktiv (Option b/d) | Lese-/Lösch-Zugriff für Geräte in Reichweite **[? Encrypt-Pflicht ungeprüft]** | Nur bei Bedarf aktivieren (`EnabledTillReboot`), oder Option (a) mit verschlüsselten Characteristics |
+| R11 | BLE-FS dauerhaft aktiv (Option b/d) | Lese-/Lösch-Zugriff für Geräte in Reichweite **[? Encrypt-Pflicht ungeprüft]** | Nur bei Bedarf aktivieren (`EnabledTillReboot`), oder – falls Issue #749 sich löst – ein eigener Service mit verschlüsselten Characteristics |
 | R12 | Upstream-Rebase bricht Berührungspunkte | Wartung | Liste in §10 + Check-Skript |
 | R13 | Bootloader | – | nie berührt; kein Image enthält Bootloader-Bereiche (Tool prüft `APP_OFFSET`) |
 | R14 | Falsche HF-/Schlaf-Aussage wird geglaubt | irreführende Gesundheitsinterpretation | Qualitätsflag erzwungen, Kategorien statt klinischer Begriffe, Hinweis in UI/Doku; Projekt-Vision: nicht medizinisch |
@@ -515,7 +623,7 @@ BMA-/HRS3300-Verhalten, Akku, SPI-Flash im Dauerbetrieb, BLE/GB-Sync, Vibration,
 
 ## C. Phase B – accel-fusionierte HF (Skizze, nicht implementiert)
 
-**Ziel:** Cadence-Locking vermeiden. **Nur publizierte, offene Verfahren**; mehrere kommerzielle Verfahren sind patentiert; eine **Patentprüfung ist nicht Teil dieses Plans (§D2, offene Entscheidung)** – ich bin nicht rechtsberatend.
+**Ziel:** Cadence-Locking vermeiden. **Nur publizierte, akademische Verfahren**; mehrere kommerzielle Verfahren sind patentiert. **Entschieden (S.3 #5): keine Patentprüfung** – ich implementiere **nicht** nach Patentansprüchen, sondern nur nach den Veröffentlichungen. Ich bin nicht rechtsberatend. **Zeitpunkt:** zuletzt (§11 Schritt 9), erst nach PPGv2.
 
 Kandidaten (aus Fachliteratur, nach Ressourcenklasse):
 
@@ -543,32 +651,45 @@ Zum Vergleich: der bestehende `Ppg`-Block (64-Punkt) belegt ≈ 0,85 KB; Phase B
 * Zeitversatz: PPG liest `HeartRateTask`, Accel liest `SystemTask` – beide nominal 100 ms, aber ohne gemeinsamen Zeitstempel. Genügt bei 10 Hz grob; für Phase B besser FIFO-Zeitstempel (§2.3 Stufe 2).
 * HRS3300 ist ein einfacher Sensor; auch perfekte Fusion macht Laufen bei hoher Armbewegung nicht verlässlich. Deshalb bleibt `hrq` im Format **dauerhaft** Pflicht, auch wenn Phase B läuft.
 
-**Entwicklungsweg:** Erst Roh-Labor-Aufnahme (§1.7: ≈ 8,7 h Gesamtplatz) auf der echten Uhr (Gehen, Laufen, Ruhe) → Offline-Auswertung am PC. Cloud-seitig geht das ohne Uhr gegen öffentliche Datensätze (z. B. IEEE-SPC-2015, **Domain-Freigabe nötig**); Achtung: Datensätze haben ≥ 125 Hz und müssen auf 10 Hz heruntergerechnet werden. **[?]** Referenz-Pulsmessung (Brustgurt) für eigene Läufe – besitzt du eine?
+**Entwicklungsweg:** Erst Roh-Labor-Aufnahme (§1.7: ≈ 8,7 h Gesamtplatz) auf der echten Uhr (Gehen, Laufen, Ruhe) → Offline-Auswertung am PC. Cloud-seitig geht das ohne Uhr gegen öffentliche Datensätze (z. B. IEEE-SPC-2015, **Domain-Freigabe nötig**); Achtung: Datensätze haben ≥ 125 Hz und müssen auf 10 Hz heruntergerechnet werden. Referenz-Pulsmessung (Brustgurt): **keiner vorhanden**; Anschaffung erst, wenn Phase B konkret wird (S.3 #5).
 
 ---
 
 ## D1. Offene Fragen (nicht verifiziert, bestimmen den Plan teilweise)
 
-* **F1** RAM-Baseline (`.data`/`.bss`/freier Heap) – erst nach eigenem Build.
-* **F2** Eigene DFU-Datei – blockiert durch `developer.arm.com`, `nsscprodmedia.blob.core.windows.net`.
-* **F3** Format und GATT-/FS-Weg des Gadgetbridge-`infinisleep`-Forks und der aktuelle Codeberg-Stand – `codeberg.org` gesperrt.
-* **F4** Gründe für Nicht-Merge der PRs #2174/#2304 und der Inhalt des Upstream-Projekts „Health/Fitness data storage…" – `github.com`-HTML/API gesperrt (alternativ `add_repo` mit Push-Zugriff auf InfiniTime, was ich ohne dein Okay nicht tue).
-* **F5** Ob NimBLE bei BLE-FS Pairing/Verschlüsselung erzwingt (Sicherheitsrelevanz für Option b/d).
-* **F6** Typischer HRS3300-Stromverbrauch, BMA421/425-Ströme, NOR-Zyklenzahl des verbauten Chips – Datenblätter nicht lesbar.
-* **F7** Kann der BMA-FIFO auf deinem Sensor (BMA421 vs. 425, Firmware-Blob) genutzt werden? Ist `INT1` (Pin 8) auf deiner Uhr verdrahtet?
+* **F1** RAM-Baseline (`.data`/`.bss`/freier Heap) – erst nach eigenem Build (§11 Schritt 0).
+* **F2** Eigene DFU-Datei – wartet auf die Freigabe von `developer.arm.com`, `nsscprodmedia.blob.core.windows.net` (von dir zugesagt, noch nicht wirksam). Offen bleibt, ob die Bosch-Dokumentation für A4 eine weitere Domain braucht (wird dann benannt).
+* **F3** Format und GATT-/FS-Weg des Gadgetbridge-`infinisleep`-Forks und der aktuelle Codeberg-Stand **[U]** – Freigabe von `codeberg.org` zugesagt; **gelesen wird vor jeder weiteren Gadgetbridge-Aussage** (§11 Schritt 0).
+* **F4** Gründe für Nicht-Merge der PRs #2174/#2304 und Inhalt des Upstream-Projekts „Health/Fitness data storage…" – durch die Vision-Lage (§U) für die Planung **erledigt/nachrangig**; GitHub-HTML/API bleibt gesperrt.
+* **F5** Ob NimBLE bei BLE-FS Pairing/Verschlüsselung erzwingt (Sicherheitsrelevanz für Option b/d) – vor §11 Schritt 5 zu klären.
+* **F6** Typischer HRS3300-Stromverbrauch, BMA421/425-Ströme, NOR-Zyklenzahl – Datenblätter nicht lesbar.
+* **F7** Kann der BMA-FIFO auf deinem Sensor genutzt werden? Ist `INT1` (Pin 8) verdrahtet?
 * **F8** Verhält sich die HRS3300-Eingangsfilterung bei 10-Hz-Abfrage? Aliasing oberhalb 5 Hz unklar.
-* **F9** Minimal sinnvolles Hintergrund-HF-Intervall der Einstellung, und ob der 30-s-Limit-Mechanismus bei kürzeren Intervallen sinnvoll bleibt.
-* **F10** Welcher Chip auf deiner Uhr (ST7789 vs. P3, Flash-Hersteller) – nur per SystemInfo-App auslesbar.
+* **F9** Minimal sinnvolles Hintergrund-HF-Intervall und Sinn des 30-s-Limits bei kürzeren Intervallen.
+* **F10** Welcher Chip auf deiner Uhr (ST7789 vs. P3, Flash-Hersteller, BMA421 vs. BMA425) – per SystemInfo-App.
+* **F11** (neu) Bedeutung und sinnvolle Werte der 25 `bma423_stepcounter_settings`-Parameter; Wirkung auf die XYZ-Rohdaten (A4).
+* **F12** (neu) Issue #749 (Gadgetbridge, eigener GATT-Service) – Inhalt und Stand **[U][M]**, von mir nicht gelesen.
+* **F13** (neu) Ob die Maintainer eine Schrittzähler-Korrektur als Upstream-Patch annehmen würden **[?]**.
+* **F14** (neu) Studie „Open source step counter algorithm for wearable devices" (94 %): Parametrierung und Aufbau **[M]**, nicht gelesen.
 
 ---
 
-## D2. Entscheidungen für dich
+## D2. Entscheidungen
 
-1. **Toolchain-Domains freigeben** (`developer.arm.com`, `nsscprodmedia.blob.core.windows.net`), damit ich Baseline und DFU liefere – plus optional `codeberg.org` und PR-Diskussion (F3/F4).
-2. **Sync-Strategie:** (b) jetzt, später (d) oder (a)? (§7 Empfehlung: b dann d.)
-3. **Basis:** bei 1.16.1 bleiben (stabil, aber einzelner Alarm; Smart-Wake gegen alte API) oder auf `main` (Multi-Alarm, AI-Policy-Doku, GCC 15.3; instabiler)? Empfehlung: 1.16.1 bis Schritt 5, dann auf den nächsten Release-Tag rebasen.
-4. **Workout-HF-Policy:** Wake-Lock mit gedimmtem Display (gute HF, mehr Akku) oder Display darf ausgehen (dünne HF)?
-5. **Patentprüfung** vor Phase B (Verfahren 1+2 sind textbuchnah, aber ich bin nicht rechtsberatend).
-6. **Referenz-HF** für Phase B: besitzt du einen Brustgurt?
-7. **Upstream-Absicht:** Wird irgendetwas jemals vorgeschlagen? Falls ja, wegen `AI_USAGE.md` nur Menschen-geschriebener Code/Text; commit-Trailer „Co-Authored-By" sind dort verboten (in diesem Fork stehen sie – das ist eine Fork-interne Entscheidung).
-8. **Lizenz-/Copyright-Hygiene:** neue Dateien tragen `SPDX-License-Identifier: GPL-3.0-or-later` mit deinem Copyright-Namen; Doku CC-BY-SA-4.0 wie dieses Dokument (oder GPL). Als Platzhalter steht in den bisherigen Dateien dein GitHub-Handle `7Severian` – bitte den gewünschten Namen für die Header bestätigen.
+**Erledigt (Runde 2, Details in S.3):**
+
+1. Domains: `developer.arm.com`, `nsscprodmedia.blob.core.windows.net`, `codeberg.org` – von dir freigegeben (noch nicht wirksam).
+2. Sync: (b) BLE-FS + Linux-Tool zuerst, später (d); kein eigener GATT-Service, solange Issue #749 offen ist.
+3. Basis: bei **1.16.1** bleiben; vor dem Smart-Wake-Alarm (§11 Schritt 7) neu prüfen.
+4. Workout-HF: Display darf ausgehen, HF dünn; nach PPGv2 neu bewerten.
+5. Phase B: keine Patentprüfung; nur publizierte akademische Verfahren; kein Brustgurt vor Bedarf.
+6. Copyright-Name: Handle `7Severian` bleibt.
+7. Upstream-Absicht: nichts wird mit Upstream-Fähigkeit geplant **außer dem Schrittzähler**; dafür gilt §U (Offenlegung, kleiner lesbarer Patch, Commit-/PR-Text von dir). **Keine Attribution-Zeilen** in Commits/PRs dieses Forks (S.2).
+8. Lizenz/Header: neue Quelldateien `SPDX-License-Identifier: GPL-3.0-or-later`, Doku CC-BY-SA-4.0, Copyright `7Severian`.
+
+**Noch offen (zu treffen, wenn der Punkt dran ist):**
+
+* **Schrittzähler-Zielwerte** (A4: ≤ ±5 % Gehen, ≈ 0 bei Negativkontrollen) und das Testprotokoll – Abnahme in Schritt 1.
+* **Behandlung von Rückfall-Optionen** (A4 Punkt 4), falls Parametrierung nicht reicht.
+* **Smart-Wake: Bau oder nicht** nach vier Wochen eigener Schlafdaten (Schritt 7).
+* **Sicherheitsabwägung BLE-FS dauerhaft aktiv** (F5, R11) vor Schritt 5.

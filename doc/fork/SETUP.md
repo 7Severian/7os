@@ -55,6 +55,8 @@ upstream/main ──ff──▶ main            reiner Spiegel, nie committen
 
 ### Netzwerk-Blocker (HTTP 403 vom Egress-Proxy)
 
+**Stand Runde 2:** Freigabe von `developer.arm.com`, `nsscprodmedia.blob.core.windows.net` und `codeberg.org` ist vom Nutzer zugesagt, aber noch nicht wirksam (Test: HTTP 000). Die Tabelle gilt bis zur Bestätigung unverändert. `github.com`-HTML/API bleibt gesperrt und ist nach der neuen Strategie (ARCHITECTURE.md §U) nachrangig.
+
 | Domain | wofür | Pflicht? |
 |---|---|---|
 | `developer.arm.com` | ARM-GCC 10.3 | **ja** (Firmware-Build) |
