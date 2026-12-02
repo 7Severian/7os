@@ -1,0 +1,574 @@
+<!--
+SPDX-FileCopyrightText: 2026 7Severian
+SPDX-License-Identifier: CC-BY-SA-4.0
+-->
+
+# 7os – Architektur-Plan (Health-Tracking auf InfiniTime 1.16.1)
+
+Basis: InfiniTime-Tag **1.16.1**. Zielgerät: PineTime (nRF52832, 64 KiB RAM, 512 KiB Flash, 4 MiB SPI-NOR), sealed, nur OTA/DFU, MCUBoot-Rollback als Sicherheitsnetz. Der Bootloader wird nie angefasst.
+
+Dieses Dokument enthält **keinen Feature-Code**. Setup, Baseline und Toolchain-Stand stehen in [`SETUP.md`](SETUP.md).
+
+## 0. Lesehinweise und Verlässlichkeit
+
+**Aufbau:** Teil **A** = Recherche am echten Code (A1 Ist-Zustand, A2 Vorarbeiten, A3 Gadgetbridge). Die **Abschnitte 1–13** folgen exakt deiner Gliederung (Datenmodell … Risiken). Teil **C** = Phase-B-Skizze, Teil **D** = offene Fragen und Entscheidungen.
+
+Aussagen sind, wo es darauf ankommt, einer von drei Klassen zugeordnet:
+
+* **[V]** verifiziert – im Quelltext von 1.16.1 gelesen (Dateien sind genannt) oder in der Session ausgeführt.
+* **[A]** Annahme/Schätzung – begründet, aber nicht gemessen. Die Messung ist im Testplan (§12) eingeplant.
+* **[?]** offene Frage – hier konnte ich es nicht herausfinden; siehe §D1.
+
+Zwei harte Lücken, die vieles bestimmen:
+
+1. **Es gibt keine selbst gebaute Firmware und damit keine eigenen Flash-/RAM-Zahlen.** Die ARM-Toolchain und das nRF5-SDK liegen hinter gesperrten Domains. Die Flash-Baseline stammt aus dem offiziellen 1.16.1-Release-Binary (§8). Die RAM-Baseline ist **unbekannt**.
+2. **Die Diskussionen zu den PRs und das Gadgetbridge-Hauptrepo waren nicht lesbar** (`github.com`-HTML/API und `codeberg.org` sind gesperrt). PR-Code konnte ich per `git fetch` lesen, die Gründe für Nicht-Merge nicht. Das GitHub-Mirror von Gadgetbridge steht auf Dezember 2024.
+
+---
+
+## A1. Ist-Zustand des Codes (Recherche, 1.16.1)
+
+| Bereich | Befund | Konsequenz |
+|---|---|---|
+| Bewegungssensor | `Bma421::Init()` setzt 100 Hz ODR, ±2 g, `NORMAL_AVG4`; `Process()` liest XYZ per Polling + Hardware-Schrittzähler (`bma423_step_counter_output`) (`src/drivers/Bma421.cpp`). **Keine** Interrupts und **kein FIFO** im Einsatz; `PinMap::Bma421Irq = 8` ist deklariert, aber ungenutzt. | Alles ist 10-Hz-Polling. FIFO/Interrupt wären Hardware-Experimente. |
+| Polling | `SystemTask` ruft alle 100 ms `UpdateMotion()` auf – **unabhängig vom Display-Zustand** (`SystemTask.cpp`, `stateUpdatePeriod`). Der Task wacht also 10×/s dauerhaft auf. Ein unveröffentlichter Upstream-Branch `power-optimization-increase-system-task-period` zeigt, dass das Projekt dort Strom sucht. | Wir bekommen 10-Hz-Beschleunigung **gratis und immer**. Ein Dauer-Logger kostet CPU-seitig fast nichts zusätzlich. |
+| `MotionController` | Hält 8 Samples/Achse, `accumulatedSpeed` (EMA), Raise-/Lower-Wake-Heuristik, Tages-Schritte (`nbSteps`, 2 Tage). Keine Historie über Tage, kein Persistieren. | Eigener Recorder nötig. |
+| HF-Pfad | `HeartRateTask` (Stack 500 Wörter) liest HRS3300 mit **10 Hz** (`Ppg::deltaTms = 100`), `Ppg` macht eine **64-Punkt-FFT** (6,4-s-Fenster, Auflösung 0,156 Hz ≈ **9,4 bpm/Bin**) mit Spektralmittelung und Peak-Suche; ALS-Kanal dient der Umgebungslicht-Erkennung. **Beschleunigungsdaten fließen nicht ein** (`Ppg.h/.cpp`, `HeartRateTask.cpp`). Das Ergebnis ist ein einzelnes `uint8_t bpm`; Qualitätsmaße (SNR, Peak-Breite) bleiben intern. | Bestätigt die Cadence-Locking-Ursache: reines Spektralpeak-Verfahren ohne Bewegungsreferenz. Phase A muss Qualität **von außen** ableiten (Bewegung, Trittfrequenz), ohne `Ppg.cpp` zu ändern. |
+| HF im Hintergrund | Bei Display-aus entscheidet allein die **Nutzer-Einstellung** `HeartRateBackgroundMeasurementInterval` (persistiert, `Settings.h`), ob/wie oft gemessen wird; ein Hintergrund-Messversuch ist auf 30 s begrenzt (`backgroundMeasurementTimeLimit`). `HeartRateController::Enable()` wirkt nur bei Display-an. | Schlaf-HF hängt an dieser Einstellung (oder an einer kleinen Änderung in `HeartRateTask`, siehe §10 Option H). |
+| Externer Flash | LittleFS v2.4.1, `block_size` 4096, `block_count` 844 (0x34C000 B), `cache_size` 16, `lookahead_size` 16, `block_cycles` 1000, Start 0xB4000 (`FS.h/.cpp`). Ressourcen (Fonts/Bilder) liegen im selben FS (~52 KB, 8 Dateien im Build). `FS::Init()` **formatiert bei Mount-Fehler neu**. Die `FS`-Klasse hat **kein `FileSync`** und **keine Mutex**. | Details und Konsequenzen in §1.6. LittleFS darf **nicht verkleinert** werden (Superblock-Mismatch → Neuformat → Ressourcen weg). |
+| Flash-Schlaf | Bei Display-aus: `spiNorFlash.Sleep()` (Deep-Power-Down) und `spi.Sleep()` (SPIM deaktiviert, Pins auf Default) (`SystemTask.cpp`, `OnDisplayTaskSleeping`). | Hintergrund-Schreiben braucht eine **Wake-Klammer** (SPI an, Flash an, schreiben, Flash aus, SPI aus). |
+| Settings | `/settings.dat`, Struct mit `version`; Version stimmt nicht → Defaults (`Settings.cpp`). | Eigene Daten **nicht** in `Settings` legen (Konflikt bei jedem Upstream-Bump); eigene Datei. |
+| Alarm | `AlarmController`: **ein** Alarm, ein FreeRTOS-Timer, `ScheduleAlarm()`, `DisableAlarm()`, `SetOffAlarmNow()` (öffentlich), `StopAlerting()` (setzt bei Einmalalarm `isEnabled=false`, sonst `ScheduleAlarm()`), persistiert in `/alarm.dat`. Auf Upstream-`main` ist es seit `5f2d5668` ein **Multi-Alarm mit geänderter API** (`index`-Parameter). | Smart-Wake koppelt nur an 3 Methoden (§3) – das hält den Rebase auf Multi-Alarm klein. |
+| App-Registrierung | User-Apps per `AppTraits<Apps::X>` + Eintrag in `Apps.h.in`-Enum + `ENABLE_USERAPPS`/`DEFAULT_USER_APP_TYPES` (`doc/code/Apps.md`, `src/displayapp/apps/`). `AppControllers` ist ein **positional aggregate-initialisiertes** Struct; späte Pointer (`musicService`, `navigationService`) werden über `DisplayApp::Register(...)` gesetzt. | Muster für „1 Zeile + 1 Setter" statt Konstruktor-Umbau. |
+| BLE | NimBLE-Services in `NimbleController` (`motionService`, `heartRateService`, `fsService`, …). `FSService` (UUID `FEBB`, Adafruit-File-Transfer v4: READ/WRITE/DELETE/MKDIR/LISTDIR/MOVE) ist nur durch die Einstellung `DfuAndFsMode` (Disabled/Enabled/EnabledTillReboot) geschützt; die Characteristics haben **keine** Verschlüsselungs-Flags (`BLE_GATT_CHR_F_WRITE\|READ\|NOTIFY`). | Dauerhaftes Aktivieren von BLE-FS öffnet Lese-/Schreib-/Löschzugriff auf den Flash für jedes Gerät in Reichweite **[?] ob NimBLE-seitig Pairing erzwungen wird**. Sicherheitsabwägung in §7. |
+| Motor | `MotorController`: GPIO an/aus, `RunForDuration(uint8_t ms)` (max 255 ms), Ring-Timer 1 s/50 ms. **Keine Amplitude.** | Atemführung nur über Pulsmuster (§6). |
+| LVGL | Pool 14 KiB (`LV_MEM_SIZE`); `LV_USE_CHART/ARC/BAR/GAUGE/LINEMETER/ANIMATION` bereits aktiv, `lv_chart` wird schon in `Motion.cpp` benutzt. | Charts/Arcs ohne neue Widget-Kosten. |
+| Tests | Upstream hat **keine** Unit-Test-Infrastruktur (`tests/` enthält nur Format-/Tidy-Skripte). | Eigene, framework-freie Host-Tests unter `tests/fork/`. |
+| Firmware-Validierung | `FirmwareValidator::IsValidated()` existiert. | Fork-Code darf erst nach Validierung auf den Flash schreiben (§13). |
+
+### Korrektur zweier Annahmen aus der Aufgabenstellung
+
+* „Gadgetbridge liest Schritte nur solange das Display an ist" – **nicht belegt.** `SystemTask` aktualisiert `MotionController` im 100-ms-Takt auch bei Display-aus, und `MotionService::OnNewStepCountValue` notifiziert bei jeder Änderung (nur solange verbunden und abonniert). Was tatsächlich ausfällt: **HF bei Display-aus** (siehe oben) und **alles während die Verbindung getrennt ist** (Gadgetbridge kann nichts nachladen, §A3).
+* „Keine HF" – **falsch für den Mirror-Stand:** Gadgetbridge abonniert die standardisierte Heart-Rate-Measurement-Characteristic und speichert Werte > 0 (§A3).
+
+---
+
+## A2. Vorarbeiten – ehrliche Bewertung
+
+Alle Code-Befunde stammen aus `git fetch upstream pull/<n>/head` und wurden gelesen. **Warum nicht gemergt**: aus den Diskussionen nicht lesbar [?]; unten steht nur, was sich aus dem Code selbst ableiten lässt.
+
+### PR #2174 „InfiniSleep" (cyberneel)
+
+* **Stand:** 123 Commits (120 von cyberneel), letzter Commit Juli 2025, +1765/−19 Zeilen in 23 Dateien. Basis vom Mai 2025, seither nicht mehr mit `main` verheiratet.
+* **Ansatz:** Eigene `InfiniSleepController` + 750-Zeilen-App `Sleep.cpp` + eigener **Parallel-Wecker** (eigener Timer, Snooze, Taster-Logik, „Gradual Wake" in 9 Stufen, Vibrationsstärke per Software), geänderter `MotorController`, Helligkeits-Handling.
+* **Was er nicht ist:** Die Schlaf-*Erfassung* fehlt. `bodyTracking` und `smartAlarm` sind als Settings **deklariert und nirgends benutzt** (`git grep` findet nur die Deklaration); der Controller referenziert weder `Bma421` noch `MotionController`; die HF-Aufzeichnung (`UpdateBPM`, `WriteDataCSV`) ist **auskommentiert**. Gespeichert wird nur Start/Ende/Dauer. Zyklusberechnung (90 min × 5) ist reine Arithmetik.
+* **Übernehmbar:** Ideen und Vibrationsrampen (nach Wertetabelle in `gradualWakeSteps`), UX-Ideen (mehrfaches Drücken zum Beenden). **Nicht übernehmbar:** der duplizierte Alarm (verletzt „bestehende Alarm-Infrastruktur wiederverwenden"), der geänderte `MotorController`, die 23 berührten Upstream-Dateien (inkl. `DisplayAppRecovery`, `sdk_config.h`, `FreeRTOSConfig.h`).
+* **Vermutete Gründe (aus Code/Umfang, nicht aus der Diskussion):** Größe, Parallelbau zum Alarm, Eingriffe in Kern-Dateien, Widerspruch zur Projekt-Vision („nicht für medizinische oder andere Gesundheits-Tracking-Zwecke", `doc/InfiniTimeVision.md`), Rebase-Last.
+
+### PR #2304 (sillydan1 / Asger Gitz-Johansen)
+
+* **Stand:** 4 Commits, +817/−1 in 22 Dateien, `SleepTrackingController` (~300 Zeilen) + App. Letzter Commit Juli 2025; Branch wurde auf einen neueren `main` gelegt (Merge-Basis `71d1f5b4`).
+* **Ansatz:** Wirklich Daten: alle 2 s ein Beschleunigungs-Sample, alle 2 min HF aus `heartRateController.HeartRate()`, alle 3 min eine **CSV-Zeile mit Klartext-Zeitstempel** (`logs/sleep/session-N.csv`, ~45 B/Zeile), `maxSavedSessions = 14`, 10er-Rotation; eigener Wecker-Timer, „Gentle Wakeup" mit steigender Vibrationsdauer.
+* **Probleme, direkt im Code sichtbar:**
+  1. Die Bewegungsmetrik summiert **vorzeichenbehaftete** Differenzen von `ABS(x)` – positive und negative Änderungen heben sich auf; als Aktivitätsmaß ungeeignet. Außerdem Einzel-Samples alle 2 s statt Integration → Bewegung zwischen den Samples unsichtbar.
+  2. `motionSensor.Process()` wird aus dem **Timer-Task** aufgerufen, parallel zu `SystemTask::UpdateMotion` → zwei Tasks auf demselben TWI-Bus/Sensor-Objekt.
+  3. `StopTracking()` **löscht die Session-Datei** (`ClearTrackingFile`) – die Daten sind weg, sobald man stoppt (außer vorher per BLE-FS geholt).
+  4. `DismissWakeAlarm()` setzt `isAlerting=false` und prüft direkt danach `if (!isAlerting) return;` – der Motor wird dadurch **nie** gestoppt.
+  5. HF wird nur *gelesen*; es wird weder sichergestellt, dass im Hintergrund überhaupt gemessen wird, noch eine Qualität gespeichert.
+  6. Dateiappend im 3-min-Takt per Open/Append/Close (Wear-Wirkung siehe §1.6).
+  7. Wieder Parallel-Wecker.
+* **Übernehmbar:** die Idee, Hintergrund-HF über den vorhandenen Controller zu lesen; Datei-/UX-Skizze. **Nicht übernehmbar:** Metrik, Threading, Löschen beim Stoppen, Alarm.
+
+### Gadgetbridge-Fork `Gadgetbridge-infinisleep-tracking` (Codeberg)
+
+**Nicht lesbar [?]** (`codeberg.org` gesperrt). Aus einer Websuche (Sekundärquelle, nicht von mir im Repo geprüft): README sagt, Schlaf wird als *Light Sleep, nie Deep* gemeldet; HF und Schlafzeiten seien „real"; letzter Commit 2026‑07‑29 „PineTime: collect the activity log the watch records while away". Das spricht für eine funktionierende „Nachladen-nach-Abwesenheit"-Pipeline – **für welches Wire-Format und gegen welchen InfiniTime-Fork, ist unbekannt.** Konkrete Frage an dich/Zugriff: Format und GATT-/FS-Weg dieses Forks (§D1, F3).
+
+### Upstream-Projekt „Health/Fitness data storage and expose to companion app"
+
+**Nicht lesbar [?]** (GitHub-Projekt-Board/Issue; API und HTML gesperrt). Im Repo selbst gibt es keine Spuren (`git log --grep` / `doc/`). Was sich belegen lässt: die Vision verneint Gesundheits-Tracking; `AI_USAGE.md` (auf `main`) verbietet KI-generierte Commit-Texte, Doku und Autorenschaft ohne volles Verständnis → siehe §7 (c).
+
+---
+
+## A3. Gadgetbridge-Seite (Mirror-Stand 2024‑12‑22, `a0948ee`) [V, aber veraltet]
+
+Quelle: `devices/pinetime/*`, `service/devices/pinetime/PineTimeJFSupport.java` aus dem GitHub-Mirror. Der Mirror ist seit dem Umzug nach Codeberg eingefroren; ein Release `2026_11_00` existiert laut Websuche. **Alles hier muss gegen den heutigen Codeberg-Stand geprüft werden [?].**
+
+| Punkt | Befund (Mirror) |
+|---|---|
+| Gelesene/abonnierte Services | Alert Notification, Current Time (schreiben), Device Information, Battery, Music, Weather, Simple Weather, Navigation, **Motion** (nur Step-Count-Notify; Raw-XYZ-Notify auskommentiert wegen Issue #2527), **Heart Rate** (Notify auf `0x2A37`). **Kein** `FEBB`-BLE-FS, **kein** DFU-FS-Client außer Firmware-Flash. |
+| Schritte | Notification-Wert wird mit Tageswert verglichen; Differenz wird als `PineTimeActivitySample` mit **Empfangszeit des Handys** gespeichert, `rawKind = UNKNOWN`. Erste Synchronisation des Tages wird „in Quarantäne" gehalten. |
+| HF | Werte > 0 werden mit Empfangszeit gespeichert, `rawKind = UNKNOWN`. |
+| Nachladen | `supportsActivityDataFetching() = false`. Es gibt **keinen** Pfad, Daten abzuholen, die entstanden, während das Handy nicht verbunden war. |
+| Schlaf/Workout | Kein Schlaf-Typ, keine Sessions, kein Konzept für HF-Qualität. |
+| Alarme | `getAlarmSlotCount() = 0`. |
+
+**Was in Gadgetbridge geändert werden müsste:** (1) Abholen eines Logs nach Reconnect (neuer Fetch-Pfad, `supportsActivityDataFetching=true`), (2) Parser für unser Format, (3) Persistenz mit **Gerätezeit** statt Handy-Empfangszeit, (4) Abbildung auf GB-ActivityKinds, **ohne** mehr zu behaupten als wir messen (§2.1), (5) ein Feld/Marker für HF-Qualität – das GB-Schema (`PineTimeActivitySample`) hat dafür nichts; Erweiterung per greenDAO-Migration oder eigene Tabelle. Aufwand und Wartungslast: §7.
+
+---
+
+## 1. Datenmodell & Storage
+
+### 1.1 Anforderungen aus Phase A/B
+
+* Jede HF-Probe trägt ein **Qualitätsmaß** und **Gründe** (Bit-Flags), damit UI und Export Unsicheres als unsicher zeigen.
+* Der **Schätzer** ist im Datensatz benannt (Phase B = anderer Schätzer, gleiche Spalten).
+* Das Format ist **selbst-skippend**: feste Record-Größe aus dem Header, unbekannte Typen werden übersprungen. Damit kann Phase B neue Record-Typen und zusätzliche Bits einführen, ohne ein altes Log oder alte Leser zu brechen.
+
+### 1.2 Segment-Datei
+
+Dateien `/h/<seq:8 hex>.7l`; Verzeichnis `/h` (eigenes Verzeichnis, nie Root, nie `/settings.dat`). Ein Segment ist ≤ 32 KiB (8 Blöcke).
+
+```
+Header, 32 B, little-endian
+  0  u32  magic  "7LG1"
+  4  u8   fmt_major (=1)   // inkompatibel → Leser lehnt ab
+  5  u8   fmt_minor (=0)   // abwärtskompatible Ergänzungen
+  6  u16  rec_size  (=16)  // Leser überspringt Unbekanntes mit dieser Größe
+  8  u32  seq
+ 12  u32  base_utc          // 0 wenn Uhr nicht gestellt war
+ 16  u32  boot_counter
+ 20  u16  flags             // bit0 clock_valid
+ 22  u16  reserved
+ 24  u32  fw_id             // 32 Bit des Git-Hashes
+ 28  u16  reserved
+ 30  u16  crc16 (Header)
+```
+
+### 1.3 Record, immer 16 B
+
+```
+ 0 u8  type
+ 1 u8  flags         // bit0 clock_invalid  bit1 charging  bit2 display_on_majority  bit3 gap_before
+ 2 u32 t             // Sekunden seit 1970 (Gerätezeit); bei clock_invalid: Sek. seit Boot
+ 6 ... 9 B payload (typabhängig)
+15 u8  crc8          // über Bytes 0..14
+```
+
+**EPOCH (type 0x01)** – der Kern, Periode steht im SESSION_START (300 s Tageslog, 60 s Schlaf, 5 s Workout):
+
+| Byte | Feld | Bedeutung |
+|---|---|---|
+| 6–7 | `act` u16 | Bewegungsaktivität: Σ über 10-Hz-Samples von (\|Δx\|+\|Δy\|+\|Δz\|), >>2, saturierend. Ganzzahlig, richtungsunabhängig, kein Gravitations-Offset. |
+| 8 | `mmax` u8 | größtes 1-s-Fenster in der Epoche (log-skaliert) – Bursts |
+| 9 | `steps` u8 | Schritte in der Epoche (saturierend) |
+| 10 | `cad` u8 | Trittfrequenz in Schritten/min, aus dem Schrittzähler-Delta (0 = nicht ermittelbar) |
+| 11 | `hr` u8 | **zuletzt gültiger** HF-Schätzwert der Epoche in bpm, 0 = keiner. **Keine** Glättung durch uns; der Schätzer selbst mittelt intern (Ppg) → siehe `hrf.src` |
+| 12 | `hrq` u8 | HF-Qualität 0–255; 0 = unbekannt; Bänder: 1–63 *unsicher*, 64–159 *mittel*, 160–255 *gut* |
+| 13 | `hrf` u8 | Gründe/Herkunft: bit0 `MOTION_HIGH`, bit1 `CADENCE_NEAR`, bit2 `NO_TOUCH_OR_AMBIENT`, bit3 `STALE` (Wert älter als die Epoche), bit4 `BACKGROUND_MEASURE`, bit5–7 `src` (0 = Stock-`Ppg`-FFT, 1 = Phase-B-Fusion, 2–7 reserviert) |
+| 14 | `bat` u8 | Akku in % (für den Akku-A/B-Test, §9) |
+
+**Weitere Typen** (alle 16 B, alle sofort definiert, damit nichts nachgerüstet werden muss):
+
+| Typ | Zweck |
+|---|---|
+| 0x10 SESSION_START | `kind` (0 Tag, 1 Schlaf, 2 Workout, 3 Atmung), `period_s`, `params` (Workout-Art, Fenster für Smart-Wake) |
+| 0x11 SESSION_END | `reason` (Nutzer, Auto, Akku niedrig, Reboot-recovered, Speicher voll), Summenfelder |
+| 0x20 TIMESYNC | alt/neu-Zeit, damit nach Akku-leer/Zeitstellen Epochen nachträglich korrekt eingeordnet werden können |
+| 0x21 MARK | Nutzer-/Systemmarken (Wecker ausgelöst, „ich war wach"-Taste, Smart-Wake-Grund) |
+| 0x22 DROP | Ring hat n Segmente gelöscht (Datenverlust sichtbar machen) |
+| 0x04 HOUR | Stundenaggregat (Schritte u16, Aktivität u16, HF-Min/Median/Max, Anteil „gute" HF-Werte) – für die Statistik (§5) |
+| **0x02 HRDETAIL** (Phase B) | `hr_ppg`, `hr_fused`, `conf`, Peak-Frequenzen von PPG/Accel, Trittfrequenz-Distanz |
+| **0x30 RAWBLOCK** (Phase B-Labor) | Roh-PPG/ALS/Accel für Offline-Auswertung (§1.7) |
+
+**Warum so Phase B ohne Format-Bruch aufnimmt:** (1) `hrf.src` benennt den Schätzer – ein fusionierter Wert ist derselbe `hr`/`hrq`, nur mit anderer Herkunft; (2) neue Details/Roh-Daten sind **neue Typen** statt neuer Felder; (3) `rec_size` im Header erlaubt später größere Records, ohne dass alte Leser stolpern (sie überspringen per Größe); (4) `fmt_minor` für abwärtskompatible Erweiterungen, `fmt_major` nur bei echtem Bruch.
+
+### 1.4 Ableitung des HF-Qualitätsmaßes (Phase A)
+
+Rein aus Daten, die außerhalb von `Ppg.cpp` zugänglich sind (`MotionController`, Schrittzähler, `HeartRateController::State`):
+
+1. Basisqualität 255.
+2. **Bewegung:** `act`/`mmax` der Epoche gegen feste Schwellen: hoch → Deckel ≤ 63 und `MOTION_HIGH`; mittel → Deckel ≤ 159.
+3. **Trittfrequenz-Nähe:** aus `cad` (Schritte/min). Prüfe harmonische Kandidaten `k ∈ {½, 1, 2}`: wenn `|hr − k·cad| ≤ max(6 bpm, 5 %)` → `CADENCE_NEAR`, Deckel ≤ 63. Das ist die direkte Erkennung des beobachteten Lockings. Hinweis: ein Hardware-Schrittzähler-Delta gibt die Trittfrequenz nur grob (Ganzzahl-Schritte, Totzeit des Algorithmus); Phase B ersetzt das durch eine Spektralschätzung.
+4. **Stuck-Detektor** (nur Auswertung, im Tool/auf der Uhr rückwirkend): HF bleibt ≥ 30 s innerhalb ±2 bpm, während sich `cad` ändert und `act` hoch ist → `CADENCE_NEAR` nachtragen.
+5. `NoTouch`/`NotEnoughData`/Umgebungslicht-Reset aus `HeartRateController::State` → Qualität 0, `NO_TOUCH_OR_AMBIENT`.
+6. `STALE`, wenn kein neuer Wert in der Epoche kam.
+
+Die Schwellen sind **[A]** und werden mit Aufzeichnungen im Training/Alltag kalibriert; sie sind Konstanten in einem Header, nicht Format.
+
+**UI/Export-Regeln:** HF mit `hrq < 64` wird *hohl/grau mit „?"* gezeichnet, nie in Mittelwerte einbezogen, nie in der Zusammenfassung als „Ø HF" – dort steht „Ø gültige HF (n % der Zeit)". Der Export (Tool, Gadgetbridge-Mapping) übernimmt `hrq` und `hrf` unverändert.
+
+### 1.5 Rechnung: Bytes → Tage
+
+**Frei für Logs:** 844 Blöcke × 4096 = 3 457 024 B FS gesamt − ≈ 20 Blöcke (Ressourcen, Settings, Alarm, Metadaten) − 60 Blöcke Reserve (LittleFS-GC/Settings) = ca. **3 129 000 B ≈ 2,98 MiB** [A, Ressourcen-Anteil aus dem Sim-Build gemessen: 8 Dateien, 51 861 B].
+
+| Datenart | Rate | Bytes/Tag |
+|---|---|---|
+| Tageslog | 300 s × 16 B → 288 Rec | **4 608** |
+| Schlafnacht (8 h) | 60 s × 16 B → 480 Rec | **7 680** |
+| Workout, 1 h | 5 s × 16 B → 720 Rec | **11 520** je Stunde |
+| Stunden-Aggregate | 24 × 16 B | 384 (für 2 Jahre Rotation: ≈ 140 KB/Jahr) |
+
+| Szenario | Bytes/Tag | Dauer bis voll |
+|---|---|---|
+| Tageslog + Nacht | 12 288 | **≈ 255 Tage** |
+| + 4 Workouts/Woche à 45 min | ≈ 17 200 | **≈ 180 Tage** |
+| + täglich 1 h Workout | ≈ 23 800 | **≈ 131 Tage** |
+| Nur Labor-Rohdaten (10 Hz × 10 B, §1.7) | 360 KB/h | **≈ 8,7 h insgesamt** |
+
+LittleFS-Overhead: CTZ-Zeiger ≈ 4–8 B je 4-KiB-Block (≈ 0,2 %); Dateien belegen mindestens einen Block → 32-KiB-Segmente halten den Verschnitt klein (~3 % bei im Mittel ½ Block Restverlust je Segment). Die Stundenaggregate **überleben** das Ring-Löschen und decken so Wochen-/Monatsstatistik über Jahre ab.
+
+### 1.6 Ringpuffer, Verschleiß, Voll, Reboot
+
+**Warum Segmentdateien und kein Roh-Ringpuffer:** Man kann den FS-Bereich nicht verkleinern (§A1: Superblock → Neuformat → Ressourcen weg). LittleFS kann außerdem keine Dateien am Anfang kürzen. Segmentdateien lassen sich einzeln löschen = Ring auf Segment-Granularität.
+
+**Schreibverhalten, aus `lfs.c` gelesen [V]:** Hängt man an eine Datei an, deren letzter Block nur teilweise gefüllt ist, kopiert `lfs_ctz_extend` den Teilblock **Byte für Byte in einen frisch gelöschten Block** („just copy out the last block if it is incomplete"). Jeder Open/Append/Close-Zyklus kostet also einen Block-Erase plus Kopie. Das ist unproblematisch, wenn man selten flusht, und schädlich, wenn man jede Minute eine Zeile anhängt.
+
+Folgerungen:
+
+* RAM-Puffer für 16 Records (256 B); **Flush alle 5 min im Schlaf/Tageslog, alle 30–60 s im Workout**, sonst beim Sessionende, bei Ladebeginn und bei Akku ≤ 5 %. Kein ständig offenes Dateihandle.
+* **Verschleiß [A]:** bei 288 Flushes/Tag ≈ 288 Erase-Zyklen/Tag, verteilt über ~700 freie Blöcke (der LittleFS-Allocator wandert) → ≈ 0,4 Zyklen je Block und Tag. Gängige NOR-Zyklenzahlen (≥ 10⁴–10⁵, Datenblatt des verbauten Chips **[?]**) ergeben Jahrzehnte; selbst bei 10⁴ Zyklen > 60 Jahre. Auch 60-s-Flushes (1440/Tag) blieben rechnerisch > 10 Jahre – aber unnötig.
+* **Voll:** wenn freie Blöcke < 60 (Reserve) → ältestes Segment löschen, DROP-Record schreiben. Das passiert automatisch nach ~130–255 Tagen. Ungesyncte Daten werden **nicht** geschützt (Einfachheit); die UI warnt ab ≥ 30 Tagen ohne Sync.
+* **Reboot/Stromverlust mitten im Schreiben:** LittleFS ist power-loss-resistent (copy-on-write, Metadaten-Log): die Datei zeigt auf den letzten abgeschlossenen Stand. Verlust ≤ Flush-Intervall. Ein Record wird nie halb geschrieben, weil ein Flush ein einziger `FileWrite` aus ganzen Records ist; der Leser prüft CRC8 je Record und akzeptiert ein abgeschnittenes Ende.
+* **Wiederherstellung beim Boot:** `/h/active.dat` (klein, atomar ersetzt) hält die laufende Session; nach Reboot wird sie mit `SESSION_END(reason=recovered)` geschlossen (Workouts nie automatisch fortsetzen; Schlaf nur, wenn Lücke < 10 min).
+* **Zeitsprünge** (Akku leer → Uhr ohne Zeit): jeder Epochen-Tick vergleicht Wanduhr-Delta gegen Tick-Delta; Abweichung > 5 s → TIMESYNC-Record und `gap_before`/`clock_invalid`-Flags. Kein Hook auf `OnNewTime` nötig.
+* **Wo geschrieben wird:** nur aus dem `SystemTask`-Kontext (einziger Schreiber), damit die fehlende FS-Mutex nicht zum Problem wird; Apps (DisplayApp-Task) lesen nur abgeschlossene Segmente in kleinen Stücken. **[?]** Ob Upstream heute schon gleichzeitig aus mehreren Tasks auf LittleFS zugreift (BLE-FS im NimBLE-Task vs. SystemTask), habe ich nicht abschließend geklärt – das Risiko existiert unabhängig von uns, wird aber durch zusätzliche Schreibvorgänge größer (§13, R6).
+* **Wake-Klammer:** beim Schreiben bei Display-aus: `spi.Wakeup(); spiNorFlash.Wakeup(); … ; spiNorFlash.Sleep(); spi.Sleep();`. Dauer ≈ ein Sektor-Erase (typ. einige 10 ms [A]); `SystemTask` blockiert in dieser Zeit.
+
+### 1.7 Roh-Aufzeichnung für Phase B (Labor-Modus)
+
+`RAWBLOCK`: 10 Hz × (PPG u16 + ALS u16 + XYZ 3×i16 = 10 B) = 100 B/s = **360 KB/h**. Begrenzt auf **≤ 60 min je Aufnahme** (≈ 1,3 MiB bei zwei Stunden verteilt, nie mehr als 1/3 des Log-Platzes), manuell gestartet, nach Sync automatisch freigegeben. Ohne diese Daten ist Phase B nicht entwickelbar (§C).
+
+---
+
+## 2. Sleep-Tracking
+
+### 2.1 Was ein Handgelenk-Beschleunigungssensor kann
+
+Aktigraphie liefert **Bewegung**. Daraus lassen sich Schlaf-/Wach-Perioden mit nützlicher Genauigkeit schätzen (besonders Schlafdauer und Einschlaf-/Aufwachzeit), **nicht** Leicht/Tief/REM. HF kann zusätzlich Hinweise geben (Ruhe-HF fällt in der Nacht), aber ohne Herzschlag-Intervalle (10-Hz-PPG-FFT) **keine HRV**. Der Plan verspricht deshalb ausschließlich:
+
+* **Wach / unruhig / ruhig** pro Minute, daraus Einschlaf-, Aufwachzeit, Gesamtschlafzeit, Anzahl und Länge von Wachphasen, ruhigste Zeit;
+* kein „Tiefschlaf", kein „REM", kein Schlaf-Score. Die UI nennt die Kategorien „ruhig / unruhig / wach".
+
+### 2.2 Algorithmus
+
+Pro 10-Hz-Sample (aus `SystemTask::UpdateMotion`): `m = |x−x'| + |y−y'| + |z−z'|` (Ganzzahl, kein sqrt, kein Float). Pro Epoche (60 s): `act = Σm >> 2` (saturierend), `mmax` = größtes 1-s-Fenster.
+
+Klassifikation (reine Funktion, host-testbar, kein FreeRTOS): **nutzer-adaptiv** statt fester Fremd-Koeffizienten, weil die publizierten Aktigraphie-Algorithmen (Cole-Kripke, Sadeh) auf ActiGraph-Counts kalibriert sind und unsere Einheit eine andere ist **[A]**:
+
+1. Nachtbasislinie = robuster Perzentil-Wert der ruhigsten ~30 % der Epochen der laufenden/letzten Nacht (initial Konstante).
+2. `act ≤ k1·Basis` → *ruhig*; `≤ k2·Basis` → *unruhig*; sonst *wach*.
+3. Rescoring-Regeln (Mindestdauern): isolierte 1-min-„wach"-Epochen zwischen „ruhig" werden zu „unruhig"; Einschlafen = erste ≥ 10 ruhige/unruhige Minuten ohne „wach"; Aufwachen = letzte entsprechende Phase.
+4. HF (falls verfügbar und `hrq ≥ 64`) nur als Zusatzfeld speichern und anzeigen, **nicht** zur Klassifikation nutzen (keine Kreislogik: Qualität unserer HF ist selbst unsicher).
+
+Speicherbedarf des Klassifikators: Fenster von 11 Epochen × 2 B plus ~100 B Zustand.
+
+### 2.3 Sampling gegen Akku
+
+Die 10-Hz-Abfrage läuft **ohnehin** (§A1). Zusatzkosten der Aktivitätsakkumulation sind ganzzahlige Operationen im µs-Bereich je Aufruf. Teurer wären nur: Flash-Flushes (≤ 288/Tag), Hintergrund-HF (siehe §9) und – optional – Änderung des Polling. Zwei Stufen:
+
+* **Stufe 1 (Plan):** vorhandenes 10-Hz-Polling nutzen, nichts ändern.
+* **Stufe 2 (Hardware-Experiment, nicht im Plan zugesagt):** BMA-FIFO mit 25–50 Hz, `SystemTask`-Periode während Session 1 s. Spart Wakeups, bringt zeitgestempelte Daten für Phase B, ist aber nur auf echter Hardware validierbar und berührt `SystemTask` stärker (Upstream-Branch `power-optimization-increase-system-task-period` zeigt die Richtung).
+
+### 2.4 Manuell oder automatisch?
+
+**Empfehlung: manueller Start** (Sleep-App oder Quick-Shortcut), automatische Erkennung **nur nachträglich**:
+
+* Auto-Start aus Handgelenkbewegung ist unzuverlässig (Lesen im Bett, Fernsehen) – fehlerhafte Starts kosten Akku (HF-Hintergrund) und füllen das Log.
+* Das fünfminütige Tageslog (§1.5) läuft immer; „Ich habe vergessen zu starten" wird im Sync-Tool/der App **nachträglich** aus dem Tageslog als *grobe* Schätzung rekonstruiert (5-min-Auflösung, klar als „geschätzt" markiert).
+* Auto-**Stop** ist sinnvoll: Session endet, wenn nach der Weckzeit-Obergrenze 20 min durchgehend „wach" erkannt werden oder nach 14 h.
+
+---
+
+## 3. Smart-Wake-Wecker
+
+### 3.1 Bringt es etwas?
+
+Ehrliche Antwort: **vermutlich wenig, und nicht messbar belegbar auf diesem Gerät.** Wecken „in der Leichtschlafphase" setzt eine Phasenerkennung voraus, die wir nicht haben (§2.1). Was wir haben, ist **Bewegung**: Eine erkannte unruhige Phase im Fenster ist ein plausibler, aber schwacher Proxy für leichten Schlaf/Aufwachnähe. Realistischer Nutzen: (a) der Wecker klingelt im Mittel etwas früher als die Obergrenze, gerade wenn man ohnehin unruhig war, (b) ein sanfter Vibrationsanstieg. Ob das subjektiv besser ist als ein fester Wecker, ist ohne Referenzgerät nur über eigenes Tagebuch zu prüfen (§12). Ich verspreche keine Verbesserung.
+
+### 3.2 Reuse der Alarm-Infrastruktur
+
+* Der **bestehende Alarm bleibt die Obergrenze.** Smart-Wake ist kein zweiter Timer, sondern eine Entscheidungsschleife *vor* der Obergrenze. Wird die Entscheidung nie getroffen (Logik hängt, Session beendet, Reboot), klingelt der unveränderte `AlarmController`-Timer pünktlich. Das ist der geforderte Zwangs-Fallback und kostet keine neue Zuverlässigkeitsfläche.
+* Kopplung nur an drei Methoden: `DisableAlarm()` (stoppt den Timer), `SetOffAlarmNow()` (öffentlich, löst Alarmbildschirm aus), `IsAlerting()`/`StopAlerting()` (Wiederholung/Einmalalarm sind dort schon geregelt: bei `recurrence = None` wird deaktiviert, sonst automatisch neu geplant). Das Weck-UI ist das vorhandene Alarmfeld – kein Parallelbau.
+* Konfiguration (Fenster in Minuten, Smart an/aus) liegt in der eigenen Datei `/h/swake.dat`, **nicht** in `/alarm.dat`.
+* Auf Upstream-`main` hat `AlarmController` Multi-Alarm-API (`index`); der Adapter (≈ 20 Zeilen) bildet die drei Methoden darauf ab. Das ist der erste Rebase-Test.
+
+### 3.3 Entscheidungslogik
+
+Fenster `[T−W, T]` (z. B. W = 30 min). Pro Epoche (60 s) im Fenster: wecken, wenn die letzten 3 Epochen mindestens zwei „unruhig/wach" enthalten **und** davor mindestens 5 Epochen „ruhig" lagen (= Übergang statt Dauerunruhe) und frühestens `T−W`. Beim Auslösen: `MARK(reason)` ins Log, dann `DisableAlarm(); SetOffAlarmNow();`. Vibration: Pulsfolge mit wachsender Dauer (≤ 255 ms je Puls, Hardware-Grenze).
+
+**Fallbacks:** Keine Auslösung → Alarmzeit `T` klingelt über den Original-Timer. Smart-Wake-Zustand ist nur RAM; nach Reboot im Fenster fällt alles auf den Original-Timer (der aus `/alarm.dat` neu geplant wird). Akkuwarnung < 15 %: Smart-Wake wird beim Start abgelehnt; Alarm läuft normal.
+
+---
+
+## 4. Workout-App
+
+### 4.1 Zustandsautomat
+
+```
+Idle ──start──▶ Armed(3 s) ──▶ Running ◀──resume── Paused
+                              │ ▲ pause │
+                              ▼ │       ▼
+                           (Autopause)  Stopping ──▶ Summary ──▶ Saved ──▶ Idle
+Running/Paused ──Akku≤5 %/Reboot-Recovery──▶ Saved(reason)
+```
+
+`Running` startet eine Session (SESSION_START, Epoche 5 s), schreibt `steps`, `cad`, `act`, `hr/hrq/hrf`, `bat`. Distanz/Pace sind **Schrittschätzungen** (Schrittlänge aus Nutzereingabe/Größe, nur grobe Werte, im UI als „≈ (Schritte)" gekennzeichnet; keine GPS-Pace). Auto-Pause nur auf Bewegungsbasis.
+
+### 4.2 LVGL-Screens (nur vorhandene Widgets)
+
+1. Start (Art wählen: Laufen/Gehen/Anderes; Start-Button),
+2. Live: Dauer, Schritte, HF **mit Qualitätsmarker**, ≈-Distanz,
+3. Pause/Stop,
+4. Zusammenfassung (Dauer, Schritte, ≈Distanz, Ø **gültige** HF + Anteil gültiger Zeit, Max erst nach Plausibilitätsfilter),
+5. Verlauf (Liste der letzten Workouts aus den Aggregaten/SESSION-Records).
+
+### 4.3 Display-aus, Reboot, leerer Akku
+
+* **Display-aus:** Die Session läuft in `SystemTask`/Recorder weiter; Epochen entstehen weiter (10-Hz-Polling läuft). **HF bei Display-aus ist an die Nutzer-Einstellung gebunden** (§A1). Zwei Varianten: (a) Wake-Lock (`DisableSleeping`) mit niedriger Helligkeit während der Session – gute HF-Dichte, hoher Akkuverbrauch (LCD dominiert, [A]); (b) Display darf ausgehen, HF dünn (Hintergrundintervall). **Empfehlung:** (a) wählbar, Standard (b) mit Hinweis, weil Standardverhalten des Akkus unangetastet bleiben soll. Entscheidung bei dir (§D2).
+* **Reboot:** `active.dat` → Session wird mit `recovered` geschlossen; **nie** automatisch fortgesetzt.
+* **Akku leer:** bei ≤ 5 % Flush + SESSION_END(`battery`); danach nichts mehr. Beim Hard-Off geht höchstens das letzte Flush-Intervall verloren (Workout: ≤ 60 s, §1.6).
+
+---
+
+## 5. Statistik-App
+
+**Entscheidung: Aggregation beim Schreiben** (Stunden-Records in `/h/sum-<jahr>.7l`) plus Rohdaten nur für Detailansichten.
+
+Begründung: Eine Monatsansicht aus Roh-Epochen (30 Tage × ~17 KB ≈ 500 KB) wäre ein SPI-Dauerlesen im UI-Task – bei 16-B-Blöcken und LittleFS-Cache ist das nicht in einem LVGL-Tick machbar. Aus Stundenaggregaten: 30 × 24 × 16 B = **11,5 KB**, in 256-B-Stücken im Refresh-Callback gelesen, RAM < 1 KB (30 Tages-Bins à ≈ 16 B).
+
+* Wochenansicht: 7 Balken (Schritte, aktive Zeit, Schlafzeit) per `lv_chart` (bereits aktiviert).
+* Monatsansicht: 30 Balken; Wochenmittel in Textzeile.
+* HF: Ruhe-HF-Trend = Median **gültiger** nächtlicher Werte; Darstellung unsicherer Werte wie §1.4 (hohl/grau mit „?", nie eingerechnet; Zeile „n % der Zeit valide").
+* Schreiben der Stundenaggregate: bei Stundenwechsel aus RAM-Akkumulatoren; beim Boot rekonstruiert aus den letzten ≤ 12 Epochen des Tageslogs.
+* UI blockiert nie: pro `Refresh()` höchstens ein 256-B-Chunk.
+
+---
+
+## 6. Atemübung
+
+Klein halten: **eine App, zwei Programme, Vibration + kleine LVGL-Animation**, geschätzt ~3–4 KB Flash [A] (nur `lv_arc`/`lv_anim`, bereits vorhanden).
+
+**Wie ein echter beruhigender Effekt wahrscheinlicher wird** (deine Rückfrage): Das Programm folgt dem, was belegt ist, nicht der HF-Kopplung:
+
+* **Ausatmung länger als Einatmung** und langsamer Rhythmus. Programm 1: 4 s ein / 6 s aus (≈ 6 Atemzüge/min). Programm 2: **„Cyclic Sighing"** (zwei kurze Einatmungen, lange Ausatmung), 5 min/Tag. Die stärkste Evidenz, die ich dafür gefunden habe, ist **eine** randomisierte, remote durchgeführte Studie (n = 111, 5 min täglich über einen Monat, [Balban et al. 2023, Cell Rep Med](https://pmc.ncbi.nlm.nih.gov/articles/PMC9873947)): alle Gruppen verringerten Angst, Cyclic Sighing verbesserte die positive Stimmung am stärksten und senkte die Atemfrequenz stärker als Achtsamkeitsmeditation; Zusammenfassung: [Stanford Medicine](https://med.stanford.edu/news/insights/2023/02/cyclic-sighing-can-help-breathe-away-anxiety.html). Eine systematische Übersicht (Brain Sciences 2023) beschreibt gemischte Ergebnisse. **Das ist kein Beleg für eine Wirkung auf einem Handgelenk-Gerät.** Meine Suche fand keine Studie zu genau „6/min per Vibration"; die Behauptung „6 Atemzüge/min ist optimal" habe ich **nicht** belegt und stelle sie nicht als Fakt auf.
+* **Haptik ohne Amplitude** (GPIO an/aus, Pulse ≤ 255 ms): Einatmung = leichte 30-ms-Ticks, 1/s, Ausatmung = ein einzelner langer Impuls (~200 ms) zu Beginn, dann Stille. Augen zu, Display aus, Nutzbar ohne Hinsehen. Die Muster sind eine Hypothese; Feintuning nur subjektiv per Gefühl (§12).
+* Dauer fest 5 min, dann dreifacher Abschlussimpuls.
+
+**HF-Kopplung, ehrlich:** Es gibt **keine** HRV-/RSA-Messung (10 Hz, FFT-Peak ohne Schlag-zu-Schlag-Intervalle). Die Kopplung ist darauf beschränkt: (1) Ruhe-HF als Zahl **vor** und **nach** der Übung mit Qualitäts-Marker, (2) kein Biofeedback-Regelkreis, keine „Stress"-/HRV-Aussage. Sinkt die HF, ist das ein Hinweis, kein Messwert für Beruhigung – mit Beschriftung „HF (Schätzung, Qualität: …)".
+
+---
+
+## 7. Sync-Architektur – Entscheidungsvorlage
+
+Ausgangslage (§1, §1b): Gadgetbridge (Mirror) holt nichts nach, speichert Handy-Zeit, kennt keine Qualität/Schlaf/Sessions. **Wer ein Ziel „Sync zu Gadgetbridge" hat, pflegt am Ende ein zweites Repo (GB-Fork)** – bei Optionen (a) und (d) sicher, bei (b) nur ein kleines Linux-Tool, bei (c) idealerweise keins.
+
+| | **(a) Eigener GATT-Service + GB-Fork** | **(b) Logs als Dateien über BLE-FS + eigenes Linux-Tool** | **(c) Upstream-Protokoll mitgestalten** | **(d) BLE-FS-Client in einem GB-Fork** (Variante von a/b) |
+|---|---|---|---|---|
+| Firmware-Aufwand | mittel: neuer Service in `NimbleController` (Service-Definition, Pacing, Fetch-Protokoll) – berührt 1 weiteren Upstream-File, ca. +3–4 KB Flash [A] | **keiner** – nutzt `FSService` v4 (LISTDIR/READ) | hoch + Diskussion, Zeithorizont Jahre | **keiner** |
+| Gegenstelle | GB-Fork: Fetch-Pfad, Parser, DB-Migration, UI | Linux-Skript (BlueZ/`bleak`), Parser | GB + InfiniTime upstream | GB-Fork: FS-Client (Adafruit-Protokoll), Parser, DB, UI |
+| Wartung über Zeit | **hoch**: zwei Repos; Gadgetbridge ändert sich schnell (Codeberg, GreenDAO-Schema, Geräte-Abstraktion) | **niedrig**: Tool entkoppelt; ändert sich nur, wenn *unser* Format sich ändert | niedrig für uns, wenn es klappt | hoch (wie a) minus Firmware-Seite |
+| Rebase-Fähigkeit Firmware | schlechter (zusätzliche Datei im BLE-Pfad) | **am besten** (kein BLE-Code) | am besten, falls gemergt | am besten |
+| Zwei Repos? | **ja** | nein (Tool kann im Fork liegen) | idealerweise nein | **ja** |
+| Upstream-fähig | nein (Vision lehnt Gesundheits-Tracking ab, Policy: siehe §7 (c) oben) | nein | unwahrscheinlich | nein |
+| Funktioniert mit „Gadgetbridge als Alltags-Companion" | ja (Zielbild: Daten in GB) | **nein**: BLE-FS und GB teilen sich die eine Verbindung; man trennt GB, holt per Linux, verbindet neu | ja, wenn akzeptiert | ja |
+| Push/Live-Daten (HF live, Steuerung vom Handy) | ja (Notify, Control-Characteristic) | nein | je nach Protokoll | eingeschränkt |
+| Sicherheit | eigene Characteristics können `*_ENC` verlangen (Pairing) | BLE-FS bleibt **dauerhaft aktiviert** nötig (`DfuAndFsMode=Enabled`); ohne Encrypt-Flags kann jeder in Reichweite lesen/schreiben/löschen **[? NimBLE-Pairing-Erzwingung ungeprüft]** | – | wie (b) |
+| Durchsatz | Notify-Pacing, gut kontrollierbar | READ-Pacing des FS-Protokolls; 3 MiB Voll-Sync dauert ~Minuten **[A, nicht gemessen]**; inkrementell (19 KB/Tag) Sekunden | – | wie (b) |
+| Entwicklungsrisiko | zwei Seiten gleichzeitig debuggen | geringstes: Format lässt sich in Sim + Linux-Tool + `littlefs-do` testen | Abhängigkeit von Fremdzeitplänen | GB-Seite aufwändig |
+
+**Zu (c):** Die Vision sagt ausdrücklich „InfiniTime is not to be used for medical or other health tracking purposes", und `AI_USAGE.md` (Upstream-`main`) verbietet KI-erzeugte Commit-Texte, Doku und Co-Author-Zeilen sowie autonomes Vibe-Coding. Dieser Fork ist davon nicht betroffen, **jede Upstream-Einreichung wäre es** (und dieser Plan/Code stammt von KI). (c) ist deshalb kein Pfad, auf den ich Pläne stütze; das Format ist aber so beschrieben, dass man es später anbieten könnte.
+
+**Empfehlung (Entscheidung bei dir):** zweistufig.
+
+1. **Jetzt (b):** Das Datenformat und die Speicherung lassen sich ohne jede GB-Arbeit und ohne Firmware-Protokoll ausliefern. Ein kleines Linux-Tool holt `/h/*.7l` per BLE-FS und lädt es in SQLite/CSV; im Simulator liefert `littlefs-do` dieselben Dateien. Das reicht, um Sleep/Workout/Phase B ernsthaft zu entwickeln und zu validieren.
+2. **Später (d) statt (a):** Wenn Gadgetbridge das Ziel bleibt, einen **FS-Client in einem GB-Fork** bauen (liest dieselben Dateien) statt einen neuen GATT-Service zu erfinden: kein Firmware-Mehraufwand, keine zusätzlichen Upstream-Berührungspunkte. Nachteil: dauerhaftes BLE-FS-Enable (Sicherheitsfrage) und kein Live-Kanal. Wer Live-HF und Fernsteuerung braucht, wählt (a).
+
+Wichtig: Ich konnte den heutigen GB-Stand (Codeberg) und den Infinisleep-Fork nicht lesen; der Aufwand für (a)/(d) ist daher grob **[A]**.
+
+---
+
+## 8. Ressourcen-Budget
+
+**Baseline Flash (offizielles 1.16.1-Binary, siehe `SETUP.md`):** Slot-Nutzbar 474 632 B, Image ≈ 386 176 B, **frei ≈ 88 456 B (≈ 86 KiB)**. **Baseline RAM: unbekannt** (kein eigener Build).
+
+Schätzmethode: Thumb-2 bei `-Os` ≈ 8–12 B/Quellzeile Logik, LVGL-lastiger UI-Code ≈ 15–20 B/Zeile (viele `lv_*`-Aufrufe), keine `printf("%f")`/Float-Formatierung (zieht Newlib-Float-Code nach). **Alle Werte [A], werden nach dem ersten echten Build durch Messung ersetzt.**
+
+| Baustein | Flash (KB) | RAM statisch (B) | Anmerkung |
+|---|---|---|---|
+| Core: Format, Recorder, Ring, Wake-Klammer | 4–6 | ≈ 500 (RAM-Ring 256, Akkus, Zustand) | reine Logik, hostgetestet |
+| Sleep (Klassifikator + App) | 6–8 | ≈ 150 | App-Objekt lebt nur beim Öffnen im LVGL-Pool |
+| Workout (FSM + 5 Screens) | 6–9 | ≈ 150 | |
+| Statistik (Charts, Chunk-Leser) | 5–7 | ≈ 100 | `lv_chart` schon vorhanden |
+| Smart-Wake | 2–3 | ≈ 50 | |
+| Atemübung | 3–4 | ≈ 30 | |
+| Sync: (b)/(d) | 0 | 0 | kein Firmware-Code |
+| Sync: (a) | 3–4 | ≈ 200 | falls gewählt |
+| **Phase A gesamt** | **≈ 26–37** | **≈ 1 000–1 500** | |
+| Phase B (DSP, später) | 4–7 | **≈ 3 500** (siehe §C) | |
+| **Phase A + B** | **≈ 30–44** | **≈ 5 000** | |
+
+Bewertung: gegen 86 KiB Headroom passt Phase A inkl. Phase B und sogar (a) **mit etwa 40–55 KiB Reserve** **[A]**. Bestehende Apps müssen **nicht** weichen, solange die Messung nach dem ersten Build nicht widerspricht. **Abbruchkriterium:** Sobald ein Schritt in §11 das Image um mehr als 15 KiB vergrößert oder das freie Flash < 25 KiB fällt, melde ich das mit Zahlen und schlage konkret Kandidaten vor (die großen Posten sind erfahrungsgemäß Watchfaces und Spiele – das prüfe ich dann mit `.map`-Zahlen, nicht vorab). RAM: Gate = minimal-freier Heap (SystemInfo/`xPortGetMinimumEverFreeHeapSize`) ≥ vorab gemessener Baseline − 6 KiB.
+
+---
+
+## 9. Akku-Auswirkung
+
+Alle Zahlen **[A]**. Ich habe weder die HRS3300-Stromaufnahme im Messbetrieb noch die BMA-Ströme verifiziert; Datenblätter waren nicht erreichbar. Die Struktur ist daher eine **Formel mit benannten Unbekannten**:
+
+* **Immer schon vorhanden:** 10-Hz-Polling des BMA (Wakeups, TWI-Transfers) und die 100-ms-Task-Schleife. Phase A fügt dort nur ganzzahlige Rechnung hinzu → ≈ 0.
+* **Flash-Flushes:** ≤ 288/Tag × (SPI/Flash-Wake + Erase/Program, einige 10 ms mit mA-Strom) → im Bereich 10⁻² mAh/Tag, vernachlässigbar neben Display und HF.
+* **Hintergrund-HF (dominanter Posten):** `ΔI_avg ≈ (t_mess / Intervall) × I_HRS`. Ein Messversuch braucht mindestens Aufwärmen plus 6,4 s Fensterfüllung, bis zum Limit 30 s. Beispiel (Annahmen!): 15 s je 5 min = 5 % Duty, `I_HRS` ≈ 1–2 mA (geschätzt) → ≈ 50–100 µA ≈ 1,2–2,4 mAh/Tag ≈ **0,7–1,3 % von 180 mAh/Tag**. Mit Intervall 10 min halbiert sich das.
+* **Workout mit Display an:** LCD-Backlight dominiert; mehrere Prozent je Stunde möglich [A]; deshalb Wake-Lock nur optional (§4.3).
+
+Stellschrauben: HF-Hintergrundintervall (5/10/15 min), Epochenlänge, Flush-Intervall, Workout-Display-Policy, Smart-Wake nur im Fenster. **Messung ohne SWD:** `bat` (% und, falls verfügbar, mV) steckt in jedem EPOCH-Record; A/B-Nächte mit/ohne HF und mit/ohne Session liefern die Wahrheit (§12).
+
+---
+
+## 10. Rebase-Strategie – Upstream-Dateien, die angefasst werden
+
+Fork-Code lebt in neuen Verzeichnissen: `src/components/health/**`, `src/displayapp/screens/` (**flach**, weil InfiniSim nur diese Ebene per Glob baut), `tests/fork/`, `tools/fork/`, `doc/fork/`. Berührte Upstream-Dateien, jeweils minimal:
+
+| Datei | Änderung | Warum es nicht ohne geht |
+|---|---|---|
+| `src/CMakeLists.txt` | 1 `include()`-Zeile (die Quellen liegen in einer fork-eigenen `.cmake`) | neue `.cpp` müssen ins Target |
+| `src/displayapp/apps/Apps.h.in` | Enum-Einträge (Sleep, Workout, Stats, Breathe), per `#include` eines fork-eigenen Fragments ein Hunk | App-ID im Enum erzwingt `AppTraits<Apps::X>` |
+| `src/displayapp/apps/CMakeLists.txt` | Einträge in `DEFAULT_USER_APP_TYPES` (alternativ nur Fork-Build-Skript mit `-DENABLE_USERAPPS`, dann 0 Zeilen) | Apps müssen in der Liste stehen |
+| `src/displayapp/Controllers.h` | 1 Forward-Decl + 1 Pointer-Feld `health` (am Ende) | Apps brauchen Zugriff |
+| `src/displayapp/DisplayApp.h/.cpp` | `nullptr` in der positionalen Init-Liste + `Register(Health*)` (Muster wie `Register(MusicService*)`) | späte Pointer-Registrierung |
+| `src/main.cpp` | Hub-Objekt anlegen, `Register`, `Init` (≈ 5 Zeilen) | Lebenszeit/Verdrahtung |
+| `src/systemtask/SystemTask.h/.cpp` | 1 Pointer-Mitglied + Setter; **1 Aufruf** `health->OnMotion(...)` in `UpdateMotion()`; Hub führt Flush (Wake-Klammer) im selben Thread aus | einziger 10-Hz-Takt, einziger sicherer Schreibkontext |
+
+**Nicht** angefasst: `Settings.*`, `AlarmController.*`, `Ppg.*`, `HeartRateTask.*`, `FS.*`, `MotorController.*`, `NimbleController.*` (nur bei Sync-Option (a)), `Bma421.*`, Bootloader, `FirmwareValidator.*`, `sdk_config.h`, `FreeRTOSConfig.h`.
+
+**Optionale spätere Eingriffe** (jeweils einzeln begründet): `HeartRateTask::HandleSensorData` (Phase-B-Hook, Compile-Schalter; größter Rebase-Hotspot), `HeartRateTask` Option H (Messanfrage für Sessions, damit die Nutzer-Einstellung nicht angefasst wird), `NimbleController` (nur bei Option (a)).
+
+**Rebase-Praxis:** `rerere`, ein Skript `tools/fork/rebase-check.sh` (listet berührte Upstream-Dateien und prüft, dass nur die Liste oben abweicht – **ist die Liste länger als hier, bricht der Check ab**), und der Smart-Wake-Adapter als erster Test gegen Upstream-Multi-Alarm. **Zusatz für InfiniSim:** InfiniSim listet Komponenten explizit; ein Patch `tools/fork/infinisim-fork.patch` (separates Repo, ≈ 10 Zeilen) ergänzt die Fork-Quellen; er ist ebenfalls zu pflegen.
+
+---
+
+## 11. Implementierungs-Reihenfolge (jeder Schritt OTA-fähig und einzeln testbar)
+
+1. **Build-Baseline + Rollback-Probe.** Keine Funktionsänderung: Toolchain-Domains freigeben, Build reproduzieren (Größe = Referenz ±), DFU hochladen. **Absichtlich einmal nicht auf „Validate" tippen**, um das Zurückrollen an *deiner* Uhr zu sehen. (Das ist der kleinste Schritt und beseitigt die größte Unsicherheit.)
+2. **Fork-Stub:** leere App „7os" mit einem Label; ändert nur Registrierung (`Apps.h.in`, CMake, `DisplayApp`, `main.cpp`). Testet Berührungspunkte, DFU, Validate.
+3. **Core-Format + Host-Tests** (reine Logik: Record, CRC, Parser, Ring-Entscheidung, Klassifikator-Gerüst) – nur Cloud, keine Firmware-Wirkung. Dann Firmware: Recorder schreibt **nur** das 5-min-Tageslog (ohne HF), Debug-Seite zeigt Zähler und freie Blöcke; Safe-Mode-Schalter (§13, R1) schon jetzt.
+4. **Linux-Tool (Option b):** `littlefs-do`-/BLE-FS-Lesen, Parser, CSV. Validiert Schreib-Pfad und Wear-Annahmen über Tage.
+5. **Sleep-Session (manuell, ohne HF)** + Klassifikator + Sleep-Screens.
+6. **HF-Aufzeichnung + Qualitätsmaß (Phase A)** + UI-Kennzeichnung unsicherer Werte; Akku-A/B-Nächte.
+7. **Workout-App.**
+8. **Statistik-App** (Stundenaggregate).
+9. **Smart-Wake-Adapter** (zuerst gegen 1.16.1-Alarm, dann gegen Upstream-Multi-Alarm im Rebase-Test).
+10. **Atemübung.**
+11. **Sync nach Gadgetbridge** (je nach Entscheidung (d)/(a)).
+12. **Phase B:** Labor-Aufnahme → Offline-Auswertung → erst dann Firmware.
+
+---
+
+## 12. Testplan
+
+### 12.1 In der Cloud (selbst verifizierbar)
+
+| Was | Wie | Stand |
+|---|---|---|
+| Firmware-Build (Flash/RAM-Zahlen, DFU) | `cmake --build … pinetime-mcuboot-app` | **blockiert** bis Freigabe der beiden Domains (siehe `SETUP.md`) |
+| Reine Logik (Record-Format, CRC, Parser, Klassifikator, Qualitätsmaß, Ring-Entscheidungen, Aggregation) | Host-Unit-Tests unter `tests/fork/`, framework-frei, mit Host-`g++`; Eingabe = **synthetische und aufgezeichnete** Beschleunigungsfolgen | machbar |
+| LVGL-Screens, Zustandsautomat | InfiniSim headless + `tools/fork/sim-screenshot.sh` (in dieser Session **verifiziert**: Watchface, App-Launcher) | machbar |
+| LittleFS-Verhalten (Segment-Rotation, volle Platte, Abbruch mitten im Schreiben) | `littlefs-do` + Host-Treiber mit simuliertem Stromausfall (Abbruch an beliebiger Erase/Prog-Operation) | machbar |
+| Phase B Offline | öffentliche Datensätze (Domain-Freigabe nötig) | später |
+
+### 12.2 Lokal im Simulator (du)
+
+Interaktives Wischen, Gefühl der Screens, Texte/Layout, Menüwege. InfiniSim-Tasten: `s` (Schritte), `h` (HF), `m`/`M` (Motor 100/255 ms), `v`/`c` (Akku/Laden). **Grenze:** Sim nutzt eigene `HeartRateController`-/`HeartRateTask`-Stand-ins und hat keinen echten Sensor; Sleep-/Workout-Logik wird deshalb über Host-Tests geprüft, der Sim zeigt nur die UI.
+
+### 12.3 Nur auf echter Hardware
+
+BMA-/HRS3300-Verhalten, Akku, SPI-Flash im Dauerbetrieb, BLE/GB-Sync, Vibration, Boot-/Validate-Ablauf.
+
+**Sicher mit nur OTA + Validate-Rollback:**
+
+1. Schritt 1 (§13) probiert das Rollback **einmal gezielt** aus.
+2. Jedes OTA-Image bekommt **keine** neuen Boot-Pfade: Fork-Code initialisiert sich erst **nach** `FirmwareValidator::IsValidated()` und frühestens 60 s nach Boot (R1); bis zum Validate-Bildschirm läuft nur Upstream.
+3. **Safe-Mode:** ein in `.noinit` gehaltener Reboot-Zähler (Fork-eigener Abschnitt, nicht der Upstream-`NoInit`-Block) deaktiviert alle Fork-Subsysteme nach ≥ 3 Resets in < 5 min – ein latenter Crash nach dem Validate rollt der Bootloader **nicht** zurück.
+4. Nach Validate: erst ein bis zwei Tage Normalbetrieb **ohne** Sessions; Sessions erst danach.
+5. **Immer** einen letzten bekannten guten DFU-Stand (offizielles 1.16.1) auf dem Handy behalten.
+
+### 12.4 Schlaf-Tracking und Smart-Wake validieren – ohne Referenzgerät
+
+* **Tagebuch:** Zubettgehzeit, geschätzte Einschlafzeit, Nacht-Aufwachen, Aufstehzeit, subjektive Erholung (1–5). Gegen Einschlaf-/Aufwachzeit und Anzahl Wachphasen aus dem Log prüfen. Erwartung: Dauer auf ±15–30 min, Wachphasen > 5 min meist erkannt, Kurzwachen nicht.
+* **Marker-Taste:** beim nächtlichen Aufwachen kurz drücken → `MARK`-Record; liefert „Wach"-Wahrheit für die Wachphasen-Erkennung.
+* **Tages-Negativkontrolle:** ruhiges Sitzen/Lesen/Fernsehen im Tageslog darf nicht als Schlaf erscheinen – misst die Falsch-Positiv-Rate (wichtigste Fehlerart bei Handgelenk-Aktigraphie).
+* **Konsistenz:** Wiederholung derselben Nacht-Rahmenbedingungen, Streuung der Schlafzeit.
+* **Smart-Wake A/B:** pro Nacht zufällig „fester Wecker" vs. „Smart-Wake", 3–4 Wochen, subjektive Wachheit (1–5) um den Weckzeitpunkt notieren, Auswertung als Rangtest. Erwartung: kleine/keine Wirkung – das Ergebnis darf „nichts" sein.
+* Aufzeichnen der **Epochendaten** reicht, um Klassifikator-Schwellen später neu zu bewerten (alle Parameter sind Konstanten, kein Formatbezug).
+
+---
+
+## 13. Risiken (insb. Boot-Fail und Datenverlust auf einer sealed Uhr)
+
+| # | Risiko | Wirkung | Gegenmaßnahme |
+|---|---|---|---|
+| R1 | Absturz/Hang in Fork-Init **vor** dem Validate-Bildschirm | Boot-Fail → MCUBoot rollt zurück (sicher, aber Frust) | Fork-Init nach Validierung + 60 s; im Zweifel Safe-Mode-Schalter |
+| R2 | Latenter Crash-Loop **nach** Validate (z. B. um 3 Uhr bei Session) | **kein** Rollback, kein SWD → Uhr evtl. nur noch kurz per BLE erreichbar | Reboot-Zähler in `.noinit` → Safe-Mode (Fork aus); Watchdog bleibt (7 s); letzter guter DFU-Stand bereit; ggf. kurzes Zeitfenster nach Boot zum Flashen **[?] ob Gadgetbridge im Crash-Loop noch verbinden kann** |
+| R3 | Heap-Erschöpfung (FreeRTOS-Heap = Rest-RAM, unbekannte Baseline) | `malloc`-Fehler, Reset | RAM-Gate (§8), statische Puffer, keine Allokation im Hot Path |
+| R4 | Flash voll (Linker-ASSERT) | Build bricht ab (gut, kein Brick); Image-Slot wird nicht überschritten | Abbruchkriterium §8 |
+| R5 | LittleFS-Mount-Fehler → `FS::Init()` **formatiert neu** | **alle** Daten **und Ressourcen** (Fonts/Bilder, UI zeigt Fehler) weg; Ressourcen per Gadgetbridge neu ladbar | Mehr Schreibzugriffe erhöhen die Exposition; bei Stromausfall ist LittleFS resistent; Sync-Disziplin; Hinweis-Doku zum Resource-Reload |
+| R6 | Parallele FS-Zugriffe aus mehreren Tasks (keine Mutex) | Korruption | Fork schreibt nur aus `SystemTask`; Apps lesen nur abgeschlossene Segmente; Mutex für Fork-Code erwägbar **[?] Upstream-Gleichzeitigkeit ungeprüft** |
+| R7 | SPI-/Flash-Schlaf nicht korrekt geklammert | FS-Operation auf schlafendem Flash (Müll/Hänger) | Wake-Klammer immer mit `spiNorFlash`-ID-Check (`Wakeup()` prüft ID), Fehlerpfad bricht ab statt zu schreiben |
+| R8 | Zeit ungültig nach Akku leer | falsche Zeitstempel | `clock_invalid`-Flag + TIMESYNC (§1.3) |
+| R9 | Akku-Überraschung (HF-Intervall, Display-Policy) | Laufzeit sinkt | A/B-Messung, Voreinstellungen konservativ |
+| R10 | Ältestes-löschen ohne Sync | Datenverlust nach 130–255 Tagen | DROP-Record + Warnung > 30 Tage ohne Sync |
+| R11 | BLE-FS dauerhaft aktiv (Option b/d) | Lese-/Lösch-Zugriff für Geräte in Reichweite **[? Encrypt-Pflicht ungeprüft]** | Nur bei Bedarf aktivieren (`EnabledTillReboot`), oder Option (a) mit verschlüsselten Characteristics |
+| R12 | Upstream-Rebase bricht Berührungspunkte | Wartung | Liste in §10 + Check-Skript |
+| R13 | Bootloader | – | nie berührt; kein Image enthält Bootloader-Bereiche (Tool prüft `APP_OFFSET`) |
+| R14 | Falsche HF-/Schlaf-Aussage wird geglaubt | irreführende Gesundheitsinterpretation | Qualitätsflag erzwungen, Kategorien statt klinischer Begriffe, Hinweis in UI/Doku; Projekt-Vision: nicht medizinisch |
+
+---
+
+## C. Phase B – accel-fusionierte HF (Skizze, nicht implementiert)
+
+**Ziel:** Cadence-Locking vermeiden. **Nur publizierte, offene Verfahren**; mehrere kommerzielle Verfahren sind patentiert; eine **Patentprüfung ist nicht Teil dieses Plans (§D2, offene Entscheidung)** – ich bin nicht rechtsberatend.
+
+Kandidaten (aus Fachliteratur, nach Ressourcenklasse):
+
+1. **Adaptive Rauschunterdrückung** (NLMS/RLS) mit Beschleunigung als Referenz auf das PPG-Signal, danach das bestehende Spektralpeak-Verfahren. Klassisches, textbuchartiges Signalverfahren; billig (≈ 32 Taps × 3 Achsen).
+2. **Spektralmaskierung:** Peaks im PPG-Spektrum, die mit Peaks im Beschleunigungsspektrum (und Harmonischen/Subharmonischen) zusammenfallen, abwerten; **Kontinuitäts-Tracking** der HF (Begrenzung der Änderungsrate, Kalman-ähnlich).
+3. **TROIKA/JOSS-Familie** (Zhang et al. 2015, IEEE-TBME; offener IEEE-Signal-Processing-Cup-Datensatz): aufwändiger (Spektral-Subtraktion mit Sparse-Recovery); in dieser Ressourcenklasse nur in stark vereinfachter Form, daher **zuerst 1+2**.
+
+**Ressourcen, ehrlich gegen die 64 KiB:**
+
+| Puffer | Größe |
+|---|---|
+| PPG-Fenster 128 Samples × 4 B (Float) | 512 B |
+| Accel 3 × 128 × int16 (Ring) | 768 B |
+| FFT-Arbeitspuffer (Re+Im, 128 Punkte) | 1 024 B |
+| Spektren 2 × 64 Bin × 4 B | 512 B |
+| NLMS-Gewichte 3 × 32 × 4 B | 384 B |
+| Tracker-Zustand/Kandidatenliste | ~300 B |
+| **Summe** | **≈ 3,5 KB** |
+
+Zum Vergleich: der bestehende `Ppg`-Block (64-Punkt) belegt ≈ 0,85 KB; Phase B ist ≈ +2,7 KB netto bei Ersatz, ≈ +3,5 KB bei Parallelbetrieb = **≈ 5,5 % von 64 KiB**, **statisch und einmalig angelegt, kein `malloc` im Hot Path**. CPU: eine 128-Punkt-Float-FFT auf dem Cortex-M4F ist im niedrigen Millisekundenbereich [A] und läuft höchstens alle 0,5 s – vergleichbar der heutigen 64-Punkt-FFT.
+
+**Harte Grenzen, die kein DSP-Trick löst:**
+
+* 10-Hz-Abtastung: Nyquist 5 Hz. HF bis 230 bpm = 3,8 Hz; zweite Harmonische von Schritt-Frequenzen (z. B. 3 Hz × 2 = 6 Hz) **faltet zurück** in das HF-Band. Die Hardware-Filterung des HRS3300 (Integrationsfilter) ist hier unbekannt **[?]**. Das spricht dafür, Phase B auch mit **höherer PPG-Rate** (HRS3300 kann höher als 10 Hz abgefragt werden – Hardware-Test) zu denken.
+* Zeitversatz: PPG liest `HeartRateTask`, Accel liest `SystemTask` – beide nominal 100 ms, aber ohne gemeinsamen Zeitstempel. Genügt bei 10 Hz grob; für Phase B besser FIFO-Zeitstempel (§2.3 Stufe 2).
+* HRS3300 ist ein einfacher Sensor; auch perfekte Fusion macht Laufen bei hoher Armbewegung nicht verlässlich. Deshalb bleibt `hrq` im Format **dauerhaft** Pflicht, auch wenn Phase B läuft.
+
+**Entwicklungsweg:** Erst Roh-Labor-Aufnahme (§1.7: ≈ 8,7 h Gesamtplatz) auf der echten Uhr (Gehen, Laufen, Ruhe) → Offline-Auswertung am PC. Cloud-seitig geht das ohne Uhr gegen öffentliche Datensätze (z. B. IEEE-SPC-2015, **Domain-Freigabe nötig**); Achtung: Datensätze haben ≥ 125 Hz und müssen auf 10 Hz heruntergerechnet werden. **[?]** Referenz-Pulsmessung (Brustgurt) für eigene Läufe – besitzt du eine?
+
+---
+
+## D1. Offene Fragen (nicht verifiziert, bestimmen den Plan teilweise)
+
+* **F1** RAM-Baseline (`.data`/`.bss`/freier Heap) – erst nach eigenem Build.
+* **F2** Eigene DFU-Datei – blockiert durch `developer.arm.com`, `nsscprodmedia.blob.core.windows.net`.
+* **F3** Format und GATT-/FS-Weg des Gadgetbridge-`infinisleep`-Forks und der aktuelle Codeberg-Stand – `codeberg.org` gesperrt.
+* **F4** Gründe für Nicht-Merge der PRs #2174/#2304 und der Inhalt des Upstream-Projekts „Health/Fitness data storage…" – `github.com`-HTML/API gesperrt (alternativ `add_repo` mit Push-Zugriff auf InfiniTime, was ich ohne dein Okay nicht tue).
+* **F5** Ob NimBLE bei BLE-FS Pairing/Verschlüsselung erzwingt (Sicherheitsrelevanz für Option b/d).
+* **F6** Typischer HRS3300-Stromverbrauch, BMA421/425-Ströme, NOR-Zyklenzahl des verbauten Chips – Datenblätter nicht lesbar.
+* **F7** Kann der BMA-FIFO auf deinem Sensor (BMA421 vs. 425, Firmware-Blob) genutzt werden? Ist `INT1` (Pin 8) auf deiner Uhr verdrahtet?
+* **F8** Verhält sich die HRS3300-Eingangsfilterung bei 10-Hz-Abfrage? Aliasing oberhalb 5 Hz unklar.
+* **F9** Minimal sinnvolles Hintergrund-HF-Intervall der Einstellung, und ob der 30-s-Limit-Mechanismus bei kürzeren Intervallen sinnvoll bleibt.
+* **F10** Welcher Chip auf deiner Uhr (ST7789 vs. P3, Flash-Hersteller) – nur per SystemInfo-App auslesbar.
+
+---
+
+## D2. Entscheidungen für dich
+
+1. **Toolchain-Domains freigeben** (`developer.arm.com`, `nsscprodmedia.blob.core.windows.net`), damit ich Baseline und DFU liefere – plus optional `codeberg.org` und PR-Diskussion (F3/F4).
+2. **Sync-Strategie:** (b) jetzt, später (d) oder (a)? (§7 Empfehlung: b dann d.)
+3. **Basis:** bei 1.16.1 bleiben (stabil, aber einzelner Alarm; Smart-Wake gegen alte API) oder auf `main` (Multi-Alarm, AI-Policy-Doku, GCC 15.3; instabiler)? Empfehlung: 1.16.1 bis Schritt 5, dann auf den nächsten Release-Tag rebasen.
+4. **Workout-HF-Policy:** Wake-Lock mit gedimmtem Display (gute HF, mehr Akku) oder Display darf ausgehen (dünne HF)?
+5. **Patentprüfung** vor Phase B (Verfahren 1+2 sind textbuchnah, aber ich bin nicht rechtsberatend).
+6. **Referenz-HF** für Phase B: besitzt du einen Brustgurt?
+7. **Upstream-Absicht:** Wird irgendetwas jemals vorgeschlagen? Falls ja, wegen `AI_USAGE.md` nur Menschen-geschriebener Code/Text; commit-Trailer „Co-Authored-By" sind dort verboten (in diesem Fork stehen sie – das ist eine Fork-interne Entscheidung).
+8. **Lizenz-/Copyright-Hygiene:** neue Dateien tragen `SPDX-License-Identifier: GPL-3.0-or-later` mit deinem Copyright-Namen; Doku CC-BY-SA-4.0 wie dieses Dokument (oder GPL). Als Platzhalter steht in den bisherigen Dateien dein GitHub-Handle `7Severian` – bitte den gewünschten Namen für die Header bestätigen.
